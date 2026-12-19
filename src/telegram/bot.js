@@ -1,0 +1,372 @@
+// Telegram human-in-the-loop approvals, notifications, and webhook handler.
+import { LEVELS, UserError } from "../config.js";
+import { nowIso, apiJson, clip, toHex, bindAll } from "../utils.js";
+import { levelFor, lv, slugify, findProject } from "../core/permissions.js";
+import { runBg, syncEntryVector, deleteEntryVectors } from "../core/vectors.js";
+import { sha256, tokenList } from "../core/auth.js";
+import { adminAudit } from "../api/admin.js";
+import { esc, finalizeOAuthGrant, safeEq } from "../oauth/server.js";
+
+// ---------- Telegram human-in-the-loop approvals & notifications ----------
+const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+async function getSetting(db, k) {
+  try {
+    const r = await db.prepare("SELECT value FROM app_settings WHERE key=?").bind(k).first();
+    return r ? r.value : null;
+  } catch (e) { return null; }
+}
+async function setSetting(db, k, v) {
+  await db.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at")
+    .bind(k, String(v === undefined || v === null ? "" : v), nowIso()).run();
+}
+async function getTgConfig(db, env) {
+  const token = env && env.TELEGRAM_BOT_TOKEN ? String(env.TELEGRAM_BOT_TOKEN).trim() : "";
+  const settings = {
+    tg_enabled: "1", tg_gate_oauth: "1", tg_gate_destructive: "1",
+    tg_notify_propose: "1", tg_notify_oauth: "1", tg_notify_global: "1", tg_notify_keys: "1", tg_notify_deletes: "1",
+    policy_global_propose: "1", policy_pii_propose: "1", tg_chat_id: ""
+  };
+  try {
+    const rows = (await db.prepare("SELECT key, value FROM app_settings WHERE key LIKE 'tg_%' OR key LIKE 'policy_%'").all()).results || [];
+    for (const r of rows) settings[r.key] = r.value;
+  } catch (e) { /* table might not exist yet pre-migration */ }
+  const chatId = (env && env.TELEGRAM_CHAT_ID ? String(env.TELEGRAM_CHAT_ID).trim() : "") || settings.tg_chat_id || "";
+  return { token: token, chatId: chatId, enabled: !!(token && chatId && settings.tg_enabled !== "0"), settings: settings };
+}
+async function telegramWebhookSecret(env) {
+  const base = (tokenList(env)[0] || "dev") + ":" + (env && env.TELEGRAM_BOT_TOKEN ? env.TELEGRAM_BOT_TOKEN : "");
+  return toHex(await sha256("tg-webhook:" + base)).slice(0, 32);
+}
+async function tgCall(token, method, body) {
+  const r = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body || {})
+  });
+  let j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok || !j || !j.ok) throw new UserError("Telegram API error (" + method + "): " + ((j && j.description) || ("HTTP " + r.status)));
+  return j.result;
+}
+async function shouldGateDestructive(db, env) {
+  const cfg = await getTgConfig(db, env);
+  return cfg.enabled && cfg.settings.tg_gate_destructive !== "0";
+}
+async function tgNotifyPending(db, env, type, id, scope, kind, agent, keyName, bodyText) {
+  try {
+    const cfg = await getTgConfig(db, env);
+    if (!cfg.enabled || cfg.settings.tg_notify_propose === "0") return;
+    const msg = "📝 <b>Pending " + esc(type === "entry" ? "Memory" : "Session") + " #" + id + "</b>\n" +
+      "<b>Project:</b> <code>" + esc(scope) + "</code> · <b>Kind:</b> <code>" + esc(kind) + "</code>\n" +
+      "<b>Agent:</b> " + esc(agent) + " (" + esc(keyName) + ")\n\n" +
+      esc(clip(bodyText, 500));
+    await tgCall(cfg.token, "sendMessage", {
+      chat_id: cfg.chatId,
+      text: msg,
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [[
+          { text: "✅ Approve", callback_data: "ap:" + type + ":" + id },
+          { text: "❌ Reject", callback_data: "rj:" + type + ":" + id }
+        ]]
+      }
+    });
+  } catch (e) { console.error("tgNotifyPending", String(e)); }
+}
+async function tgNotifyOAuthConnect(db, env, keyId, clientName, hostname, gAll, gGlobal, canCreate) {
+  try {
+    const cfg = await getTgConfig(db, env);
+    if (!cfg.enabled || cfg.settings.tg_notify_oauth === "0") return;
+    const msg = "🔗 <b>OAuth App Connected</b>\n" +
+      "<b>App:</b> " + esc(clientName) + " (<code>" + esc(hostname) + "</code>)\n" +
+      "<b>Key ID:</b> <code>" + esc(keyId) + "</code>\n" +
+      "<b>Access:</b> all=<code>" + esc(gAll) + "</code>, global=<code>" + esc(gGlobal) + "</code>" +
+      (canCreate ? ", <b>can create projects</b>" : "");
+    await tgCall(cfg.token, "sendMessage", {
+      chat_id: cfg.chatId,
+      text: msg,
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: [[{ text: "🚫 Revoke Access", callback_data: "rv:key:" + keyId }]] }
+    });
+  } catch (e) { console.error("tgNotifyOAuthConnect", String(e)); }
+}
+async function tgNotifyGlobalWrite(db, env, id, title, agent, keyName) {
+  try {
+    const cfg = await getTgConfig(db, env);
+    if (!cfg.enabled || cfg.settings.tg_notify_global === "0") return;
+    const msg = "🌍 <b>Global Memory Updated (#" + id + ")</b>\n<b>Title:</b> " + esc(title) + "\n<b>By:</b> " + esc(agent) + " (" + esc(keyName) + ")";
+    await tgCall(cfg.token, "sendMessage", { chat_id: cfg.chatId, text: msg, parse_mode: "HTML" });
+  } catch (e) { console.error("tgNotifyGlobalWrite", String(e)); }
+}
+async function tgNotifyKeyCreated(db, env, keyId, name, globalAccess, grants) {
+  try {
+    const cfg = await getTgConfig(db, env);
+    if (!cfg.enabled || cfg.settings.tg_notify_keys === "0") return;
+    const gs = Object.keys(grants || {}).map(function (p) { return p + "=" + grants[p]; }).join(", ") || "none";
+    const msg = "🔑 <b>New API Key Created</b>\n<b>Name:</b> " + esc(name) + " (<code>" + esc(keyId) + "</code>)\n<b>Global:</b> <code>" + esc(globalAccess) + "</code> · <b>Grants:</b> <code>" + esc(gs) + "</code>";
+    await tgCall(cfg.token, "sendMessage", {
+      chat_id: cfg.chatId,
+      text: msg,
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: [[{ text: "🚫 Revoke Key", callback_data: "rv:key:" + keyId }]] }
+    });
+  } catch (e) { console.error("tgNotifyKeyCreated", String(e)); }
+}
+async function tgNotifyDelete(db, env, actionTitle, scope, targetTitle, actor) {
+  try {
+    const cfg = await getTgConfig(db, env);
+    if (!cfg.enabled || cfg.settings.tg_notify_deletes === "0") return;
+    const msg = "🗑 <b>" + esc(actionTitle) + "</b>\n<b>Scope:</b> <code>" + esc(scope) + "</code>\n<b>Target:</b> " + esc(clip(targetTitle, 140)) + "\n<b>By:</b> " + esc(actor);
+    await tgCall(cfg.token, "sendMessage", { chat_id: cfg.chatId, text: msg, parse_mode: "HTML" });
+  } catch (e) { console.error("tgNotifyDelete", String(e)); }
+}
+async function createApprovalRequest(db, env, req, buttons, waitMs) {
+  const cfg = await getTgConfig(db, env);
+  if (!cfg.enabled) return { status: "disabled" };
+  const id = "req_" + toHex(crypto.getRandomValues(new Uint8Array(6)));
+  const pollSecret = req.pollSecret || "";
+  const ts = nowIso();
+  const exp = new Date(Date.now() + 10 * 60000).toISOString();
+  await db.prepare("INSERT INTO approval_requests (id, kind, status, key_id, client_id, title, detail, payload, poll_secret, tg_chat_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+    .bind(id, req.kind, "pending", req.keyId || "", req.clientId || "", clip(req.title, 140), clip(req.detail || "", 500), JSON.stringify(req.payload || {}), pollSecret, cfg.chatId, ts, exp).run();
+  const kb = (buttons || [[{ text: "✅ Approve", action: "approve" }, { text: "❌ Deny", action: "deny" }]]).map(function (row) {
+    return row.map(function (b) { return { text: b.text, callback_data: "ar:" + b.action + ":" + id }; });
+  });
+  try {
+    const text = "🛡 <b>Permission Request</b>\n<b>" + esc(req.title) + "</b>\n" + (req.detail ? esc(req.detail) + "\n" : "") + "<i>ID: <code>" + id + "</code></i>";
+    const sent = await tgCall(cfg.token, "sendMessage", { chat_id: cfg.chatId, text: text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
+    if (sent && sent.message_id) await db.prepare("UPDATE approval_requests SET tg_message_id=? WHERE id=?").bind(sent.message_id, id).run();
+  } catch (e) {
+    console.error("tg send approval", String(e));
+  }
+  if (!waitMs) return { id: id, status: "pending", pollSecret: pollSecret };
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline) {
+    await sleep(1200);
+    const row = await db.prepare("SELECT status, payload FROM approval_requests WHERE id=?").bind(id).first();
+    if (row && row.status !== "pending") {
+      let pl = {};
+      try { pl = JSON.parse(row.payload || "{}"); } catch (e) {}
+      return { id: id, status: row.status, action: pl._decision || row.status };
+    }
+  }
+  return { id: id, status: "pending" };
+}
+async function requestAndWaitTelegram(db, env, req, buttons) {
+  return createApprovalRequest(db, env, req, buttons, 18000);
+}
+async function maybeEscalateAccess(db, env, ctx, scope, need) {
+  if (!(await shouldGateDestructive(db, env))) return 0;
+  const needName = LEVELS[need] || "write";
+  const res = await requestAndWaitTelegram(db, env, {
+    kind: "write_escalation",
+    keyId: ctx.keyId,
+    title: 'Grant "' + needName + '" access on ' + scope,
+    detail: "Key: " + (ctx.name || ctx.keyId) + "\nCurrent: " + LEVELS[levelFor(ctx, scope)],
+    payload: { key_id: ctx.keyId, scope: scope, need: needName }
+  }, [
+    [{ text: "✅ Grant Write", action: "write" }, { text: "📝 Grant Propose", action: "propose" }],
+    [{ text: "❌ Deny", action: "deny" }]
+  ]);
+  if (res.status === "approved" || res.status === "consumed") {
+    const grantedLv = res.action === "propose" ? "propose" : "write";
+    if (scope === "global") ctx.globalLevel = grantedLv;
+    else ctx.grants[scope] = grantedLv;
+    return lv(grantedLv);
+  }
+  if (res.status === "denied") throw new UserError('Access to "' + scope + '" was denied in Telegram.');
+  throw new UserError('Key "' + (ctx.name || ctx.keyId) + '" needs "' + needName + '" on "' + scope + '". Approval sent to Telegram (#' + res.id + '); retry once approved.');
+}
+async function resolveApprovalRequest(db, env, id, action, source) {
+  const ts = nowIso();
+  const row = await db.prepare("SELECT * FROM approval_requests WHERE id=?").bind(id).first();
+  if (!row) return { ok: false, error: "not_found", message: "Request not found." };
+  if (row.status !== "pending") return { ok: false, error: "already_resolved", message: "Already " + row.status + "." };
+  if (row.expires_at <= ts) {
+    await db.prepare("UPDATE approval_requests SET status='expired', resolved_at=? WHERE id=? AND status='pending'").bind(ts, id).run();
+    return { ok: false, error: "expired", message: "Request expired." };
+  }
+  const claim = await db.prepare("UPDATE approval_requests SET status='processing' WHERE id=? AND status='pending' AND expires_at>?").bind(id, ts).run();
+  if (!claim.meta.changes) return { ok: false, error: "already_resolved", message: "Request already claimed or expired." };
+  let payload = {};
+  try { payload = JSON.parse(row.payload || "{}"); } catch (e) {}
+  if (action === "deny") {
+    if (row.kind === "permanent_delete" && payload.entry_id && payload.prev_status) {
+      await db.prepare("UPDATE entries SET status=?, updated_at=?, version=version+1 WHERE id=?").bind(payload.prev_status, ts, Number(payload.entry_id)).run();
+      const restored = await db.prepare("SELECT * FROM entries WHERE id=?").bind(Number(payload.entry_id)).first();
+      if (restored) await syncEntryVector(env, restored);
+    }
+    await db.prepare("UPDATE approval_requests SET status='denied', resolved_at=? WHERE id=?").bind(ts, id).run();
+    await adminAudit(db, "approval_denied:" + source, id, row.title);
+    return { ok: true, status: "denied", summary: "❌ Denied: " + row.title };
+  }
+  let summary = "✅ Approved: " + row.title;
+  try {
+    if (row.kind === "permanent_delete") {
+      const eid = Number(payload.entry_id);
+      if (eid) {
+        await db.prepare("DELETE FROM entries WHERE id=?").bind(eid).run();
+        await db.prepare("DELETE FROM links WHERE src=? OR dst=?").bind(eid, eid).run();
+        await db.prepare("DELETE FROM entry_versions WHERE entry_id=?").bind(eid).run();
+        await deleteEntryVectors(env, [eid]);
+      }
+      summary = "✅ Deleted permanently: #" + eid + " " + (payload.title || "");
+    } else if (row.kind === "delete_session") {
+      const sid = Number(payload.session_id);
+      if (sid) await db.prepare("DELETE FROM sessions WHERE id=?").bind(sid).run();
+      summary = "✅ Deleted session #" + sid;
+    } else if (row.kind === "create_project") {
+      const slug = slugify(payload.slug || "");
+      if (slug && slug !== "global") {
+        const ex = await findProject(db, slug);
+        if (!ex) {
+          const aliases = (payload.aliases || []).filter(function (x) { return x && x !== slug; }).join(",");
+          await db.prepare("INSERT INTO projects (slug, name, description, goal, status, aliases, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
+            .bind(slug, payload.name || slug, payload.description || "", payload.goal || "", payload.status || "active", aliases, ts, ts).run();
+        }
+        if (payload.key_id) {
+          await db.prepare("INSERT OR REPLACE INTO grants (key_id, project, level) VALUES (?,?,'write')").bind(payload.key_id, slug).run();
+          if (action === "grant") await db.prepare("UPDATE api_keys SET can_create_projects=1 WHERE id=?").bind(payload.key_id).run();
+        }
+      }
+      summary = action === "grant" ? "🔓 Granted project creation & created " + slug : "✅ Created project " + slug + " for key";
+    } else if (row.kind === "write_escalation") {
+      const lvStr = action === "propose" ? "propose" : "write";
+      if (payload.key_id && payload.scope) {
+        if (payload.scope === "global") await db.prepare("UPDATE api_keys SET global_access=? WHERE id=?").bind(lvStr, payload.key_id).run();
+        else await db.prepare("INSERT OR REPLACE INTO grants (key_id, project, level) VALUES (?,?,?)").bind(payload.key_id, payload.scope, lvStr).run();
+      }
+      summary = "✅ Granted " + lvStr + " on " + payload.scope;
+    } else if (row.kind === "oauth_connect") {
+      if (action === "write") {
+        payload.gAll = "write"; payload.gGlobal = "write"; payload.canCreate = true;
+        payload.grants = Object.assign({}, payload.grants || {}, { "*": "write" });
+      } else if (action === "propose") {
+        payload.gAll = "propose"; payload.gGlobal = "propose"; payload.canCreate = false;
+        payload.grants = Object.assign({}, payload.grants || {}, { "*": "propose" });
+      } else if (action === "read") {
+        payload.gAll = "read"; payload.gGlobal = "read"; payload.canCreate = false;
+        payload.grants = Object.assign({}, payload.grants || {}, { "*": "read" });
+      }
+      const r = await finalizeOAuthGrant(db, env, payload);
+      payload.redirect_url = r.redirectUrl;
+      summary = "✅ Connected " + (payload.client_name || "app") + " (" + r.keyId + " · all=" + payload.gAll + ")";
+    }
+    payload._decision = action;
+    await db.prepare("UPDATE approval_requests SET status='approved', payload=?, resolved_at=? WHERE id=?").bind(JSON.stringify(payload), ts, id).run();
+    await adminAudit(db, "approval_approved:" + source, id, summary);
+    return { ok: true, status: "approved", summary: summary, payload: payload };
+  } catch (err) {
+    await db.prepare("UPDATE approval_requests SET status='pending' WHERE id=? AND status='processing'").bind(id).run();
+    throw err;
+  }
+}
+async function applyPendingDecision(db, type, id, action, source, env, exec) {
+  const table = type === "entry" ? "entries" : "sessions";
+  const ts = nowIso();
+  const extra = type === "entry" ? ", updated_at='" + ts + "', version=version+1" : "";
+  const r = await db.prepare("UPDATE " + table + " SET review=?" + extra + " WHERE id=? AND review='pending'").bind(action === "approve" ? "approved" : "rejected", id).run();
+  if (!r.meta.changes) return { ok: false, message: "No longer pending." };
+  if (action === "approve") {
+    if (type === "entry") {
+      const links = (await db.prepare("SELECT dst FROM links WHERE src=? AND rel='supersedes'").bind(id).all()).results || [];
+      const supIds = [];
+      for (const l of links) {
+        await db.prepare("UPDATE entries SET status='superseded', superseded_by=?, updated_at=?, version=version+1 WHERE id=? AND status='active'").bind(id, ts, l.dst).run();
+        supIds.push(l.dst);
+      }
+      if (supIds.length) runBg(exec, deleteEntryVectors(env, supIds));
+      const e = await db.prepare("SELECT * FROM entries WHERE id=?").bind(id).first();
+      if (e) {
+        if (e.scope !== "global") await db.prepare("UPDATE projects SET updated_at=? WHERE slug=?").bind(ts, e.scope).run();
+        runBg(exec, syncEntryVector(env, e));
+      }
+    } else {
+      const s = await db.prepare("SELECT project FROM sessions WHERE id=?").bind(id).first();
+      if (s && s.project !== "global") await db.prepare("UPDATE projects SET updated_at=? WHERE slug=?").bind(ts, s.project).run();
+    }
+  }
+  await adminAudit(db, action + "_" + type + ":" + source, id, "");
+  return { ok: true, message: (action === "approve" ? "✅ Approved " : "❌ Rejected ") + type + " #" + id };
+}
+async function telegramWebhookRoute(request, env) {
+  const cfg = await getTgConfig(dbOrNull(env), env);
+  if (!cfg.token) return apiJson({ error: "not_configured" }, 503);
+  const expected = await telegramWebhookSecret(env);
+  const got = request.headers.get("x-telegram-bot-api-secret-token") || "";
+  if (!got || !safeEq(got, expected)) return apiJson({ error: "forbidden" }, 403);
+  let u;
+  try { u = await request.json(); } catch (e) { return apiJson({ ok: true }); }
+  const db = env.DB;
+  if (u && u.callback_query) {
+    const cq = u.callback_query;
+    const chatId = String((cq.message && cq.message.chat && cq.message.chat.id) || (cq.from && cq.from.id) || "");
+    if (!cfg.chatId || chatId !== cfg.chatId) {
+      await tgCall(cfg.token, "answerCallbackQuery", { callback_query_id: cq.id, text: "Unauthorized chat.", show_alert: true }).catch(function () {});
+      return apiJson({ ok: true });
+    }
+    const parts = String(cq.data || "").split(":");
+    let banner = "Done";
+    if ((parts[0] === "ap" || parts[0] === "rj") && (parts[1] === "entry" || parts[1] === "session")) {
+      const res = await applyPendingDecision(db, parts[1], parseInt(parts[2], 10) || 0, parts[0] === "ap" ? "approve" : "reject", "tg", env);
+      banner = res.message;
+    } else if (parts[0] === "rv" && parts[1] === "key" && parts[2]) {
+      const ts = nowIso();
+      await db.batch([
+        db.prepare("UPDATE api_keys SET revoked_at=COALESCE(revoked_at, ?) WHERE id=?").bind(ts, parts[2]),
+        db.prepare("UPDATE oauth_tokens SET revoked_at=COALESCE(revoked_at, ?) WHERE key_id=?").bind(ts, parts[2])
+      ]);
+      await adminAudit(db, "revoke_key:tg", parts[2], "revoked from telegram");
+      banner = "🚫 Revoked key " + parts[2];
+    } else if (parts[0] === "ar" && parts[1] && parts[2]) {
+      const res = await resolveApprovalRequest(db, env, parts[2], parts[1], "tg");
+      banner = res.summary || res.message;
+    }
+    await tgCall(cfg.token, "answerCallbackQuery", { callback_query_id: cq.id, text: clip(banner, 180) }).catch(function () {});
+    if (cq.message && cq.message.message_id) {
+      const orig = cq.message.text || "";
+      await tgCall(cfg.token, "editMessageText", {
+        chat_id: chatId,
+        message_id: cq.message.message_id,
+        text: esc(orig) + "\n\n<b>" + esc(banner) + "</b>",
+        parse_mode: "HTML"
+      }).catch(function () {});
+    }
+    return apiJson({ ok: true });
+  }
+  if (u && u.message && u.message.chat) {
+    const chatId = String(u.message.chat.id);
+    const txt = String(u.message.text || "").trim();
+    if (txt.indexOf("/id") === 0 || (txt.indexOf("/start") === 0 && !cfg.chatId)) {
+      await tgCall(cfg.token, "sendMessage", {
+        chat_id: chatId,
+        text: "🆔 Your Telegram Chat ID is: <code>" + esc(chatId) + "</code>\nPaste this in MemVault → Access → Telegram Bot settings.",
+        parse_mode: "HTML"
+      }).catch(function () {});
+      return apiJson({ ok: true });
+    }
+    if (!cfg.chatId || chatId !== cfg.chatId) return apiJson({ ok: true });
+    if (txt.indexOf("/status") === 0 || txt.indexOf("/pending") === 0 || txt.indexOf("/start") === 0) {
+      const pe = await db.prepare("SELECT COUNT(*) AS n FROM entries WHERE review='pending'").first();
+      const ps = await db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE review='pending'").first();
+      const pa = await db.prepare("SELECT COUNT(*) AS n FROM approval_requests WHERE status='pending' AND expires_at>?").bind(nowIso()).first();
+      const msg = "🛡 <b>MemVault Bot</b>\n" +
+        "Pending memories: <b>" + (pe ? pe.n : 0) + "</b>\n" +
+        "Pending sessions: <b>" + (ps ? ps.n : 0) + "</b>\n" +
+        "Pending permission requests: <b>" + (pa ? pa.n : 0) + "</b>\n\n" +
+        "Commands: /status · /id";
+      await tgCall(cfg.token, "sendMessage", { chat_id: chatId, text: msg, parse_mode: "HTML" }).catch(function () {});
+    }
+  }
+  return apiJson({ ok: true });
+}
+function dbOrNull(env) { return env && env.DB ? env.DB : null; }
+
+
+export {
+  sleep, getSetting, setSetting, getTgConfig, telegramWebhookSecret, tgCall,
+  shouldGateDestructive, tgNotifyPending, tgNotifyOAuthConnect, tgNotifyGlobalWrite,
+  tgNotifyKeyCreated, tgNotifyDelete, createApprovalRequest, requestAndWaitTelegram,
+  maybeEscalateAccess, resolveApprovalRequest, applyPendingDecision,
+  telegramWebhookRoute, dbOrNull
+};
