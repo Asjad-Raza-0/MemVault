@@ -1,0 +1,17 @@
+# Copy to telegram-relay/wrangler.toml to deploy YOUR public shared bot relay on Cloudflare Workers Free.
+# Set your NEW @BotFather token once:
+#   npx wrangler secret put TELEGRAM_BOT_TOKEN
+#   npx wrangler secret put ADMIN_SECRET        # Optional: protects /api/setup
+
+name = "memvault-telegram-relay"
+main = "../dist/relay.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# BOT_USERNAME = "YourMemVaultBot"
+
+# Recommended free KV namespace so pending Approve/Reject decisions survive across edge isolates (15 min TTL).
+# Create with: npx wrangler kv namespace create RELAY_KV
+# [[kv_namespaces]]
+# binding = "RELAY_KV"
+# id = "YOUR_KV_NAMESPACE_ID"

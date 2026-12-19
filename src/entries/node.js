@@ -1,0 +1,163 @@
+// Node.js HTTP entrypoint for local-first (`agent-memvault start`) and Docker deployments.
+// Uses built-in `node:sqlite` (zero native addons) and supports Telegram Long Polling + Shared Bot Relay.
+import http from "node:http";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { openSqliteD1 } from "../db/sqlite.js";
+import { runMigrations } from "../db/migrate.js";
+import { route } from "../router.js";
+import { startTelegramLoop } from "../telegram/polling.js";
+import { nowIso, ph, bindAll } from "../utils.js";
+import { json, rpcError } from "../utils.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+function resolveMigrationsDir(customDir) {
+  if (customDir) return customDir;
+  // Works both when running from dist/node.js and src/entries/node.js
+  return resolve(__dirname, "../migrations");
+}
+
+function toWebRequest(req, publicUrl) {
+  const host = req.headers["x-forwarded-host"] || req.headers.host || "127.0.0.1";
+  const proto = req.headers["x-forwarded-proto"] || "http";
+  const base = publicUrl ? publicUrl.replace(/\/+$/, "") : `${proto}://${host}`;
+  const url = new URL(req.url || "/", base);
+
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (v === undefined) continue;
+    if (Array.isArray(v)) {
+      for (const item of v) headers.append(k, item);
+    } else {
+      headers.set(k, v);
+    }
+  }
+
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const init = { method: req.method, headers };
+  if (hasBody) {
+    init.body = req;
+    init.duplex = "half";
+  }
+  return new Request(url.toString(), init);
+}
+
+async function sendWebResponse(webRes, res) {
+  res.statusCode = webRes.status;
+  webRes.headers.forEach((value, key) => {
+    res.setHeader(key, value);
+  });
+  if (!webRes.body) {
+    res.end();
+    return;
+  }
+  const ab = await webRes.arrayBuffer();
+  res.end(Buffer.from(ab));
+}
+
+async function runMaintenance(db) {
+  const ts = nowIso();
+  try {
+    const exp = (await db.prepare("SELECT id FROM entries WHERE status='active' AND expires_at IS NOT NULL AND expires_at<=? LIMIT 200").bind(ts).all()).results || [];
+    if (exp.length) {
+      const ids = exp.map((r) => r.id);
+      await (await bindAll(db, "UPDATE entries SET status='archived', updated_at=?, version=version+1 WHERE id IN (" + ph(ids.length) + ")", [ts].concat(ids))).run();
+    }
+    await db.prepare("DELETE FROM rate_limits WHERE reset_at<?").bind(ts).run();
+    await db.prepare("DELETE FROM oauth_tokens WHERE expires_at<?").bind(new Date(Date.now() - 7 * 86400000).toISOString()).run();
+    await db.prepare("DELETE FROM oauth_codes WHERE expires_at<?").bind(new Date(Date.now() - 86400000).toISOString()).run();
+  } catch (e) {
+    console.error("maintenance error", String(e));
+  }
+}
+
+export async function startNodeServer(opts = {}) {
+  const host = opts.host || process.env.HOST || "127.0.0.1";
+  const port = Number(opts.port || process.env.PORT || 3131);
+  const dbPath = opts.dbPath || process.env.DB_PATH || "./memvault.db";
+  const publicUrl = opts.publicUrl || process.env.PUBLIC_URL || "";
+  const memoryToken = opts.memoryToken || process.env.MEMORY_TOKEN || "";
+  const migrationsDir = resolveMigrationsDir(opts.migrationsDir);
+
+  if (!memoryToken || memoryToken.length < 16) {
+    throw new Error("MEMORY_TOKEN must be at least 16 characters.");
+  }
+
+  const db = openSqliteD1(dbPath);
+  const applied = await runMigrations(db, migrationsDir);
+
+  const env = {
+    DB: db,
+    MEMORY_TOKEN: memoryToken,
+    MEMORY_TOKEN_2: opts.memoryToken2 || process.env.MEMORY_TOKEN_2 || "",
+    TELEGRAM_BOT_TOKEN: opts.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || "",
+    TELEGRAM_CHAT_ID: opts.telegramChatId || process.env.TELEGRAM_CHAT_ID || "",
+    TELEGRAM_RELAY_URL: opts.telegramRelayUrl || process.env.TELEGRAM_RELAY_URL || "",
+    OAUTH_REDIRECT_ALLOW: opts.oauthRedirectAllow || process.env.OAUTH_REDIRECT_ALLOW || "",
+    LOCAL_MODE: opts.localMode === false ? "0" : "1"
+  };
+
+  const pendingBg = new Set();
+  const exec = {
+    waitUntil(p) {
+      if (!p || typeof p.then !== "function") return;
+      pendingBg.add(p);
+      p.catch((e) => console.error("bg error", String(e))).finally(() => pendingBg.delete(p));
+    }
+  };
+
+  const stopTelegram = opts.enableTelegram === false ? () => {} : startTelegramLoop(env);
+  const maintTimer = setInterval(() => runMaintenance(db), 6 * 3600 * 1000);
+  if (maintTimer.unref) maintTimer.unref();
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const webReq = toWebRequest(req, publicUrl);
+      const webRes = await route(webReq, env, exec);
+      await sendWebResponse(webRes, res);
+    } catch (e) {
+      console.error("unhandled node error", e && e.stack ? e.stack : String(e));
+      const fallback = json(rpcError(null, -32603, "Internal error"), 500);
+      await sendWebResponse(fallback, res);
+    }
+  });
+
+  await new Promise((resolveListen, rejectListen) => {
+    server.once("error", rejectListen);
+    server.listen(port, host, () => resolveListen());
+  });
+
+  const addr = server.address();
+  const actualPort = typeof addr === "object" && addr ? addr.port : port;
+  const url = publicUrl || `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${actualPort}`;
+
+  return {
+    server,
+    db,
+    env,
+    url,
+    port: actualPort,
+    appliedMigrations: applied,
+    async close() {
+      stopTelegram();
+      clearInterval(maintTimer);
+      await new Promise((r) => server.close(() => r()));
+      await Promise.allSettled([...pendingBg]);
+      db.close();
+    }
+  };
+}
+
+// Run directly when executed via `node dist/node.js` (e.g. Docker)
+const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  startNodeServer({ localMode: process.env.LOCAL_MODE !== "0" })
+    .then((s) => {
+      console.log(`MemVault server running at ${s.url}/app (MCP: ${s.url}/mcp)`);
+    })
+    .catch((e) => {
+      console.error("Failed to start MemVault:", e.message);
+      process.exit(1);
+    });
+}

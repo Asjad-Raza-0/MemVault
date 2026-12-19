@@ -14,7 +14,7 @@ import {
   getContext, mergeMemories, upsertProject, redactMemory, updateSession, importMemoryBundle
 } from "../mcp/tools.js";
 import {
-  getTgConfig, setSetting, tgCall, tgNotifyKeyCreated,
+  getTgConfig, setSetting, tgCall, tgSend, tgNotifyKeyCreated,
   resolveApprovalRequest, applyPendingDecision, telegramWebhookSecret
 } from "../telegram/bot.js";
 
@@ -216,7 +216,7 @@ async function runR2Backup(env, db) {
   if (!env || !env.BACKUP_BUCKET) throw new UserError("BACKUP_BUCKET R2 binding is not configured.");
   const payload = await buildExportPayload(db);
   const ts = nowIso();
-  const key = "backups/" + ts.slice(0, 10) + "/agent-memory-" + ts.replace(/[:.]/g, "-") + ".json";
+  const key = "backups/" + ts.slice(0, 10) + "/memvault-" + ts.replace(/[:.]/g, "-") + ".json";
   await env.BACKUP_BUCKET.put(key, JSON.stringify(payload), { httpMetadata: { contentType: "application/json; charset=utf-8" } });
   return { key: key, entries: payload.entries.length, projects: payload.projects.length };
 }
@@ -493,7 +493,19 @@ async function adminData(request, env, seg, method, ctx, exec) {
     if (seg.length === 2 && method === "GET") {
       const cfg = await getTgConfig(db, env);
       const recent = (await db.prepare("SELECT id, kind, status, key_id, title, detail, created_at, resolved_at, expires_at FROM approval_requests ORDER BY created_at DESC LIMIT 30").all()).results || [];
-      return apiJson({ configured: !!cfg.token, chat_id_set: !!cfg.chatId, chat_id_env: !!env.TELEGRAM_CHAT_ID, chat_id_masked: cfg.chatId ? String(cfg.chatId).replace(/^(.{2}).*(.{2})$/, "$1••••$2") : "", settings: cfg.settings, approvals: recent });
+      return apiJson({
+        mode: cfg.mode,
+        configured: cfg.mode !== "none",
+        local_mode: env && env.LOCAL_MODE === "1",
+        token_env: cfg.tokenFromEnv,
+        relay_env: cfg.relayFromEnv,
+        relay_url: cfg.relayUrl,
+        chat_id_set: !!cfg.chatId,
+        chat_id_env: !!env.TELEGRAM_CHAT_ID,
+        chat_id_masked: cfg.chatId ? String(cfg.chatId).replace(/^(.{2}).*(.{2})$/, "$1••••$2") : "",
+        settings: cfg.settings,
+        approvals: recent
+      });
     }
     if (seg.length === 2 && method === "POST") {
       const b = await readJsonBody(request);
@@ -506,13 +518,29 @@ async function adminData(request, env, seg, method, ctx, exec) {
         if (cid && !/^-?\d{4,20}$/.test(cid)) throw new UserError("Chat ID must be numeric (e.g. 123456789 or -100...).");
         await setSetting(db, "tg_chat_id", cid);
       }
+      if (b.tg_relay_url !== undefined) {
+        const ru = String(b.tg_relay_url || "").trim().replace(/\/+$/, "");
+        if (ru) {
+          let parsed;
+          try { parsed = new URL(ru); } catch (e) { throw new UserError("Relay URL must be a valid https:// (or http://localhost) URL."); }
+          if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1"))) {
+            throw new UserError("Relay URL must use https://.");
+          }
+        }
+        await setSetting(db, "tg_relay_url", ru);
+      }
+      if (b.tg_bot_token !== undefined && env && env.LOCAL_MODE === "1") {
+        const bt = String(b.tg_bot_token || "").trim();
+        if (bt && !/^\d{6,12}:[A-Za-z0-9_-]{25,}$/.test(bt)) throw new UserError("Bot token format looks invalid (expected 123456789:ABCdef...).");
+        await setSetting(db, "tg_bot_token", bt);
+      }
       await adminAudit(db, "telegram_config", "settings", "updated");
       const cfg = await getTgConfig(db, env);
-      return apiJson({ ok: true, chat_id_set: !!cfg.chatId, settings: cfg.settings });
+      return apiJson({ ok: true, mode: cfg.mode, configured: cfg.mode !== "none", chat_id_set: !!cfg.chatId, relay_url: cfg.relayUrl, settings: cfg.settings });
     }
     if (seg.length === 3 && seg[2] === "setup" && method === "POST") {
       const cfg = await getTgConfig(db, env);
-      if (!cfg.token) throw new UserError("TELEGRAM_BOT_TOKEN secret is not set. Run: wrangler secret put TELEGRAM_BOT_TOKEN");
+      if (cfg.mode !== "direct") throw new UserError("Webhook registration is only needed when using your own TELEGRAM_BOT_TOKEN on a public HTTPS URL. Shared Relay and localhost long-polling work automatically.");
       const origin = new URL(request.url).origin;
       const secret = await telegramWebhookSecret(env);
       const me = await tgCall(cfg.token, "getMe", {});
@@ -523,14 +551,14 @@ async function adminData(request, env, seg, method, ctx, exec) {
     }
     if (seg.length === 3 && seg[2] === "test" && method === "POST") {
       const cfg = await getTgConfig(db, env);
-      if (!cfg.token) throw new UserError("TELEGRAM_BOT_TOKEN secret is not set.");
-      if (!cfg.chatId) throw new UserError("Telegram Chat ID is not configured yet. Send /id to your bot or enter your Chat ID.");
-      await tgCall(cfg.token, "sendMessage", {
+      if (cfg.mode === "none") throw new UserError("Configure a Shared Bot Relay URL or your own Telegram Bot Token first.");
+      if (!cfg.chatId) throw new UserError("Telegram Chat ID is not configured yet. Send /id to the bot and paste your numeric Chat ID.");
+      await tgSend(cfg, {
         chat_id: cfg.chatId,
-        text: "🛡 <b>MemVault Connected</b>\nRisky permissions, OAuth requests, and pending reviews will appear here.",
+        text: "🛡 <b>MemVault Connected (" + (cfg.mode === "relay" ? "Shared Relay" : "Direct Bot") + ")</b>\nRisky permissions, OAuth requests, and pending reviews will appear here.",
         parse_mode: "HTML"
       });
-      return apiJson({ ok: true });
+      return apiJson({ ok: true, mode: cfg.mode });
     }
     return apiJson({ error: "method_not_allowed" }, 405);
   }

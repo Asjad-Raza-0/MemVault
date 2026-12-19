@@ -1935,9 +1935,11 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     return h('span', { class: 'tag ok' }, 'Active');
   }
   function vAccess() {
-    const tg = S.tg || { configured: false, chat_id_set: false, settings: {} };
+    const tg = S.tg || { mode: 'none', configured: false, chat_id_set: false, settings: {} };
     const st = tg.settings || {};
     const chatIn = h('input', { value: st.tg_chat_id || '', placeholder: tg.chat_id_env ? 'Set via TELEGRAM_CHAT_ID secret' : 'Numeric chat ID (send /id to bot)', disabled: !!tg.chat_id_env });
+    const relayIn = h('input', { value: tg.relay_url || st.tg_relay_url || '', placeholder: tg.relay_env ? 'Set via TELEGRAM_RELAY_URL' : 'https://your-relay.workers.dev (shared bot)', disabled: !!tg.relay_env });
+    const botTokIn = h('input', { type: 'password', autocomplete: 'off', placeholder: tg.token_env ? 'Set via TELEGRAM_BOT_TOKEN' : 'Optional: own @BotFather token (local long-polling)', disabled: !!tg.token_env });
     const saveTg = patch => act(() => api('POST', '/api/telegram', patch), 'Saved settings');
 
     main.replaceChildren(h('div', { class: 'page' },
@@ -2001,19 +2003,37 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       ),
       h('section', { class: 'panel' },
         h('h3', { style: { margin: '0 0 6px', fontSize: '14px' } }, 'Telegram bot approvals'),
-        !tg.configured ? h('div', { style: { marginBottom: '12px' } },
-          h('p', { class: 'sm muted', style: { margin: '0 0 4px' } }, 'To enable Telegram approvals, set your bot token as a Worker secret:'),
-          h('pre', { class: 'code' }, 'npx wrangler secret put TELEGRAM_BOT_TOKEN')
-        ) : null,
-        h('div', { class: 'toolbar', style: { alignItems: 'flex-end', marginTop: '8px' } },
+        h('p', { class: 'sm muted', style: { margin: '0 0 12px' } },
+          tg.mode === 'direct' ? 'Connected directly to your private @BotFather bot.'
+          : (tg.mode === 'relay' ? 'Using shared bot relay — only your numeric Chat ID is required.'
+          : 'Option A: Enter a Shared Bot Relay URL + your Chat ID (easiest). Option B: Use your own @BotFather bot token (zero relay).')
+        ),
+        h('div', { class: 'toolbar', style: { alignItems: 'flex-end', marginTop: '4px' } },
           h('div', { class: 'grow' },
             h('label', { class: 'field-label', style: { marginTop: 0 } }, 'Owner Telegram chat ID' + (tg.chat_id_masked ? ' (' + tg.chat_id_masked + ')' : '')),
             chatIn
           ),
           !tg.chat_id_env ? h('button', { type: 'button', onclick: () => saveTg({ tg_chat_id: chatIn.value }) }, 'Save chat ID') : null,
-          h('button', { type: 'button', onclick: () => act(async () => { const r = await api('POST', '/api/telegram/setup'); toast('Webhook registered for @' + ((r.bot && r.bot.username) || 'bot')); }) }, 'Register webhook'),
+          tg.mode === 'direct' ? h('button', { type: 'button', onclick: () => act(async () => { const r = await api('POST', '/api/telegram/setup'); toast('Webhook registered for @' + ((r.bot && r.bot.username) || 'bot')); }) }, 'Register webhook') : null,
           h('button', { type: 'button', class: 'primary', onclick: () => act(() => api('POST', '/api/telegram/test'), 'Sent test message') }, 'Send test')
         ),
+        h('div', { class: 'toolbar', style: { alignItems: 'flex-end', marginTop: '6px' } },
+          h('div', { class: 'grow' },
+            h('label', { class: 'field-label', style: { marginTop: 0 } }, 'Shared bot relay URL (optional — lets everyone share one bot)'),
+            relayIn
+          ),
+          !tg.relay_env ? h('button', { type: 'button', onclick: () => saveTg({ tg_relay_url: relayIn.value }) }, 'Save relay URL') : null
+        ),
+        tg.local_mode ? h('div', { class: 'toolbar', style: { alignItems: 'flex-end', marginTop: '6px' } },
+          h('div', { class: 'grow' },
+            h('label', { class: 'field-label', style: { marginTop: 0 } }, 'Private @BotFather token (optional, local long-polling — no webhook needed)'),
+            botTokIn
+          ),
+          !tg.token_env ? h('button', { type: 'button', onclick: () => saveTg({ tg_bot_token: botTokIn.value }) }, 'Save bot token') : null
+        ) : (!tg.configured ? h('div', { style: { marginBottom: '12px' } },
+          h('p', { class: 'sm muted', style: { margin: '4px 0 4px' } }, 'To use your own private bot on Cloudflare instead of a relay:'),
+          h('pre', { class: 'code' }, 'npx wrangler secret put TELEGRAM_BOT_TOKEN')
+        ) : null),
         makeSwitch(st.tg_enabled !== '0', 'Enable Telegram guard', 'Master switch for all Telegram approval prompts and alerts.', v => saveTg({ tg_enabled: v })),
         makeSwitch(st.tg_gate_oauth !== '0', 'Require approval for OAuth sign-ins', 'Approve remote MCP connectors in Telegram without pasting your owner token in a browser.', v => saveTg({ tg_gate_oauth: v })),
         makeSwitch(st.tg_gate_destructive !== '0', 'Require approval for destructive actions', 'Gate permanent deletes, session deletes, project creation, and write escalations.', v => saveTg({ tg_gate_destructive: v })),
