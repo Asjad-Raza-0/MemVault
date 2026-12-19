@@ -28,7 +28,7 @@
     "local-first"
   ],
   "bin": {
-    "agent-memvault": "./bin/agent-memvault.js"
+    "agent-memvault": "bin/agent-memvault.js"
   },
   "files": [
     "bin/",
