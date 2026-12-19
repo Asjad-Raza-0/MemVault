@@ -13,6 +13,7 @@ import { snapshot } from "../core/search.js";
 import {
   getContext, mergeMemories, upsertProject, redactMemory, updateSession, importMemoryBundle
 } from "../mcp/tools.js";
+import { sha256 } from "../core/auth.js";
 import {
   getTgConfig, setSetting, tgCall, tgSend, tgNotifyKeyCreated,
   resolveApprovalRequest, applyPendingDecision, telegramWebhookSecret

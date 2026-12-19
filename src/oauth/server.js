@@ -1,5 +1,5 @@
 // OAuth 2.1 & 2.0 server (DCR, CIMD, PKCE S256/plain, token rotation, revoke, consent UI).
-import { LEVELS } from "../config.js";
+import { LEVELS, CORS } from "../config.js";
 import { nowIso, clip, parseList, toHex, b64url } from "../utils.js";
 import { buildCtx } from "../core/permissions.js";
 import { checkIpRate } from "../core/audit.js";

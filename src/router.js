@@ -1,7 +1,8 @@
 // Shared Web-Standard HTTP router (Cloudflare Workers, Node.js, Docker).
-import { SERVER, SUPPORTED, MAX_BODY, CORS } from "./config.js";
+import { SERVER, SUPPORTED, MAX_BODY, CORS, UserError } from "./config.js";
 import { json, apiJson, rpcError } from "./utils.js";
 import { authenticate, verifyAccess, csrfOk, tokenList, uiResponse } from "./core/auth.js";
+import { ownerCtx } from "./core/permissions.js";
 import { adminRoute, buildExportPayload } from "./api/admin.js";
 import { handleMessage } from "./mcp/protocol.js";
 import { oauthRoute, oauthErr } from "./oauth/server.js";

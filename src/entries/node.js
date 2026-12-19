@@ -74,7 +74,7 @@ async function runMaintenance(db) {
 
 export async function startNodeServer(opts = {}) {
   const host = opts.host || process.env.HOST || "127.0.0.1";
-  const port = Number(opts.port || process.env.PORT || 3131);
+  const port = opts.port !== undefined ? Number(opts.port) : Number(process.env.PORT || 3131);
   const dbPath = opts.dbPath || process.env.DB_PATH || "./memvault.db";
   const publicUrl = opts.publicUrl || process.env.PUBLIC_URL || "";
   const memoryToken = opts.memoryToken || process.env.MEMORY_TOKEN || "";

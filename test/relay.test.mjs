@@ -1,0 +1,128 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { handleRelayRequest } from "../telegram-relay/src/index.js";
+
+function kvMock() {
+  const map = new Map();
+  return {
+    async put(k, v) { map.set(k, v); },
+    async get(k) { return map.has(k) ? map.get(k) : null; },
+    async delete(k) { map.delete(k); }
+  };
+}
+
+test("shared Telegram relay validates webhook secret, enforces chat ID ownership, and deletes polled decisions", async (t) => {
+  const sentCalls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const body = init && init.body ? JSON.parse(init.body) : {};
+    sentCalls.push({ url: String(url), body });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 99 } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+  t.after(() => { globalThis.fetch = origFetch; });
+
+  const token = "123456789:TEST_RELAY_TOKEN_1234567890";
+  const env = { TELEGRAM_BOT_TOKEN: token, RELAY_KV: kvMock(), BOT_USERNAME: "TestMemVaultBot" };
+  const secret = createHash("sha256").update("memvault-relay-webhook:" + token).digest("hex").slice(0, 32);
+
+  // Health
+  const h = await handleRelayRequest(new Request("https://relay.test/health"), env);
+  assert.equal(h.status, 200);
+  const hj = await h.json();
+  assert.equal(hj.ok, true);
+  assert.equal(hj.kv, true);
+
+  // Invalid webhook secret rejected
+  const badWh = await handleRelayRequest(new Request("https://relay.test/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "wrong" },
+    body: JSON.stringify({})
+  }), env);
+  assert.equal(badWh.status, 403);
+
+  // Send approval card
+  const sendRes = await handleRelayRequest(new Request("https://relay.test/api/send", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      chat_id: "111222333",
+      text: "Pending memory #7",
+      parse_mode: "HTML",
+      poll_id: "rp_1234567890ab",
+      poll_secret: "rs_secret_1234567890abcdef",
+      reply_markup: {
+        inline_keyboard: [[
+          { text: "Approve", callback_data: "ap:entry:7" },
+          { text: "Reject", callback_data: "rj:entry:7" }
+        ]]
+      }
+    })
+  }), env);
+  assert.equal(sendRes.status, 200);
+  assert.equal(sentCalls[0].body.reply_markup.inline_keyboard[0][0].callback_data, "r:rp_1234567890ab:0");
+
+  // Wrong poll secret rejected
+  const badPoll = await handleRelayRequest(
+    new Request("https://relay.test/api/poll?id=rp_1234567890ab&s=wrong"),
+    env
+  );
+  assert.equal(badPoll.status, 403);
+
+  // Pending before tap
+  const p1 = await (await handleRelayRequest(
+    new Request("https://relay.test/api/poll?id=rp_1234567890ab&s=rs_secret_1234567890abcdef"),
+    env
+  )).json();
+  assert.equal(p1.status, "pending");
+
+  // Tap from WRONG chat_id must NOT resolve decision
+  await handleRelayRequest(new Request("https://relay.test/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret },
+    body: JSON.stringify({
+      callback_query: {
+        id: "cq1",
+        from: { id: 999888777 },
+        message: { chat: { id: 999888777 }, message_id: 99, text: "Pending memory #7" },
+        data: "r:rp_1234567890ab:0"
+      }
+    })
+  }), env);
+  const stillPending = await (await handleRelayRequest(
+    new Request("https://relay.test/api/poll?id=rp_1234567890ab&s=rs_secret_1234567890abcdef"),
+    env
+  )).json();
+  assert.equal(stillPending.status, "pending");
+
+  // Tap from AUTHORIZED chat_id records decision
+  await handleRelayRequest(new Request("https://relay.test/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret },
+    body: JSON.stringify({
+      callback_query: {
+        id: "cq2",
+        from: { id: 111222333 },
+        message: { chat: { id: 111222333 }, message_id: 99, text: "Pending memory #7" },
+        data: "r:rp_1234567890ab:0"
+      }
+    })
+  }), env);
+
+  // Poll returns original callback_data ONCE, then deletes it
+  const decided = await (await handleRelayRequest(
+    new Request("https://relay.test/api/poll?id=rp_1234567890ab&s=rs_secret_1234567890abcdef"),
+    env
+  )).json();
+  assert.equal(decided.status, "decided");
+  assert.equal(decided.callback_data, "ap:entry:7");
+
+  const gone = await handleRelayRequest(
+    new Request("https://relay.test/api/poll?id=rp_1234567890ab&s=rs_secret_1234567890abcdef"),
+    env
+  );
+  assert.equal(gone.status, 404);
+});
