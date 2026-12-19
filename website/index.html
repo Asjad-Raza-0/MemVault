@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MemVault — Private shared memory for AI coding agents</title>
+<meta name="description" content="Local-first persistent memory over MCP for Claude Code, OpenCode, Cursor, Codex, Antigravity, and ChatGPT. Runs on your computer or your own free Cloudflare account.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232A9D8F' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 3 4 7.5v9L12 21l8-4.5v-9L12 3z'/%3E%3Cpath d='M4 7.5 12 12l8-4.5M12 12v9'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3z"/><path d="M4 7.5 12 12l8-4.5"/><path d="M12 12v9"/></svg>
+      <span>MemVault</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary navigation">
+      <a class="hide-sm" href="#setup">Connect tools</a>
+      <a class="hide-sm" href="#hosting">Hosting</a>
+      <a class="hide-sm" href="#telegram">Telegram</a>
+      <a href="docs.html">Docs</a>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch color theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- 1. Opening -->
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <h1>Shared memory for every AI coding agent, stored by you</h1>
+        <p class="lead">Run one Model Context Protocol server on your laptop with SQLite, or deploy it free to your own Cloudflare account. Claude Code, OpenCode, Cursor, Codex, and Antigravity pick up right where the last tool stopped.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="docs.html">Read setup guide</a>
+          <a class="btn" href="#setup">Connect a client</a>
+        </div>
+      </div>
+
+      <div class="cmd-box" aria-label="Quick start commands">
+        <div class="cmd-head">
+          <span>Run locally in 30 seconds</span>
+          <button class="copy-btn" type="button" data-copy="npm install -g agent-memvault && agent-memvault">Copy</button>
+        </div>
+        <div class="cmd-body">
+          <div class="cmd-line"><span class="cmd-prompt">$</span><span>npm install -g agent-memvault</span></div>
+          <div class="cmd-line"><span class="cmd-prompt">$</span><span>agent-memvault</span></div>
+          <div class="cmd-out">&nbsp;</div>
+          <div class="cmd-out">Dashboard: http://127.0.0.1:3131/app</div>
+          <div class="cmd-out">MCP URL:   http://127.0.0.1:3131/mcp</div>
+          <div class="cmd-out">Database:  ~/.memvault/memvault.db</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Why it exists -->
+  <section class="band band-alt">
+    <div class="wrap">
+      <div class="section-intro">
+        <h2>Stop re-explaining your project every time you switch tools</h2>
+        <p>Every coding assistant forgets decisions, gotchas, and unfinished steps the moment a session closes. MemVault keeps a structured, searchable notebook that agents read first and update when they finish.</p>
+      </div>
+      <div class="flow-split">
+        <div class="surface-block">
+          <h3>How a session flows</h3>
+          <ul class="flow-list">
+            <li>
+              <strong>Start of session</strong>
+              <span>The agent calls <code>get_context</code> with your repo name and receives a compact briefing sized to a token budget: goals, rules, open todos, and the last session summary.</span>
+            </li>
+            <li>
+              <strong>During work</strong>
+              <span>Durable decisions, constraints, and lessons are saved with <code>remember</code>. Secrets like API keys and JWTs are rejected automatically before touching disk.</span>
+            </li>
+            <li>
+              <strong>End of session</strong>
+              <span>The agent calls <code>save_session</code> with what finished, concrete next steps, and open questions so the next tool starts informed.</span>
+            </li>
+          </ul>
+        </div>
+        <div class="code-panel">
+          <div class="code-head">
+            <span>Sample briefing returned by get_context</span>
+            <span>~420 tokens</span>
+          </div>
+          <pre class="snippet"># Project: checkout-api [active]
+Goal: Move webhook handlers off Express onto edge workers.
+
+## Last session (2h ago, claude-code)
+Completed: Ported signature verifier and retry queue.
+Next steps: Run idempotency tests before switching DNS.
+
+## Constraints &amp; things to avoid
+- [#14] Never retry 4xx webhook payloads (pinned)
+  Upstream marks bad payloads terminal immediately.
+
+## Decisions
+- [#19] Store dedupe keys for 72 hours (opencode)
+  Matches provider retry window without extra storage.</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Interactive Client Setup -->
+  <section id="setup" class="band">
+    <div class="wrap">
+      <div class="section-intro">
+        <h2>Works with the tools you already use</h2>
+        <p>Select your client to copy the exact command or configuration file. Replace the URL if you deployed to your own Cloudflare Workers domain.</p>
+      </div>
+      <div class="tabs" role="tablist" aria-label="MCP client setup">
+        <button class="tab-btn" type="button" role="tab" aria-selected="true" data-client="claude">Claude Code</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="opencode">OpenCode</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="cursor">Cursor / Antigravity</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="codex">Codex</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="cloud">Claude.ai / ChatGPT</button>
+      </div>
+      <div class="code-panel">
+        <div class="code-head">
+          <span id="client-desc">Or run <code>agent-memvault configure claude</code> to print this with your local token filled in.</span>
+          <button id="client-copy" class="copy-btn" type="button">Copy</button>
+        </div>
+        <pre id="client-code" class="snippet"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Free hosting comparison -->
+  <section id="hosting" class="band band-alt">
+    <div class="wrap">
+      <div class="section-intro">
+        <h2>Two free ways to run, zero central database</h2>
+        <p>Your memories never live on someone else's server. Pick localhost for speed and simplicity, or deploy into your own free Cloudflare account when web apps need an HTTPS URL.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Aspect</th>
+              <th>Localhost (agent-memvault)</th>
+              <th>Your own Cloudflare Workers</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Monthly cost</td>
+              <td class="good">$0</td>
+              <td class="good">$0 free tier</td>
+            </tr>
+            <tr>
+              <td>Where data lives</td>
+              <td><code>~/.memvault/memvault.db</code> on your machine</td>
+              <td>Your own Cloudflare D1 database</td>
+            </tr>
+            <tr>
+              <td>Who can read it</td>
+              <td>Only you</td>
+              <td>Only your Cloudflare account</td>
+            </tr>
+            <tr>
+              <td>Best clients</td>
+              <td>Claude Code, OpenCode, Cursor, Codex, Antigravity</td>
+              <td>All local tools plus Claude.ai, ChatGPT, and Lovable</td>
+            </tr>
+            <tr>
+              <td>Telegram approvals</td>
+              <td>Shared relay (Chat ID only) or own bot long polling</td>
+              <td>Shared relay (Chat ID only) or own bot 24/7 webhook</td>
+            </tr>
+            <tr>
+              <td>Semantic search</td>
+              <td>Fast SQLite FTS5 keyword search</td>
+              <td>FTS5 plus optional Workers AI and Vectorize</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Telegram Approvals -->
+  <section id="telegram" class="band">
+    <div class="wrap">
+      <div class="flow-split">
+        <div>
+          <h2>Approve sensitive actions from Telegram</h2>
+          <p>Turn on Telegram Guard to review proposed notes, new OAuth app connections, project creation, and permanent deletions right from your phone.</p>
+          <p>Two options are built in: paste only your numeric Chat ID to use a shared relay bot, or add your own free <code>@BotFather</code> token for direct communication with zero relay.</p>
+          <p style="font-size:14px;">Honest privacy note: when you use a shared relay, notification text passes through that relay in transit and is never permanently stored. Only short-lived button decisions stay in cache for up to 15 minutes.</p>
+          <div class="hero-actions">
+            <a class="btn" href="docs.html#telegram">Telegram setup steps</a>
+          </div>
+        </div>
+        <div class="tg-mock" aria-label="Interactive approval card preview">
+          <div class="tg-title">Pending Memory #42</div>
+          <div class="tg-meta">Project: checkout-api | Kind: constraint | Agent: opencode</div>
+          <p style="font-size:14px; color: var(--fg); margin-bottom:0;">Flagged: possible email address found in note content. Approve to make visible to other agents.</p>
+          <div class="tg-btns">
+            <button class="tg-btn ok" type="button" data-tg="Approved — note #42 is now active for your agents.">Approve</button>
+            <button class="tg-btn" type="button" data-tg="Rejected — note #42 was held back from live memory.">Reject</button>
+          </div>
+          <div id="tg-status" class="tg-status" role="status" aria-live="polite">Tap a button to preview how approval updates work.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Workspace Capabilities -->
+  <section class="band band-alt">
+    <div class="wrap">
+      <div class="section-intro">
+        <h2>Inspect, edit, and audit everything in the built-in dashboard</h2>
+        <p>Every install ships with a fast web console at <code>/app</code> so you are never stuck editing raw database rows.</p>
+      </div>
+      <div class="cols-3">
+        <div class="surface-block">
+          <h3>Memories and versions</h3>
+          <p>Filter by project, kind, status, or stale notes older than 90 days. Edit inline with optimistic version locking, bulk archive, merge duplicates, or redact text across history.</p>
+        </div>
+        <div class="surface-block">
+          <h3>Knowledge graph</h3>
+          <p>See projects, decisions, and links between notes on an interactive canvas. Switch to "View as" for any API key to verify exactly what each tool can read.</p>
+        </div>
+        <div class="surface-block">
+          <h3>Scoped access keys</h3>
+          <p>Create per-tool <code>amk_</code> keys with <code>read</code>, <code>propose</code>, or <code>write</code> grants per project, optional expiry dates, context token packs, and one-click revocation.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. Security & Privacy Guarantees -->
+  <section class="band">
+    <div class="wrap">
+      <div class="section-intro">
+        <h2>Built with strict defaults</h2>
+        <p>Persistent memory is only useful if you can trust what goes into it and who can access it.</p>
+      </div>
+      <ul class="rule-list">
+        <li>
+          <strong>Zero telemetry</strong>
+          <span>MemVault sends no analytics, usage metrics, or error reports anywhere.</span>
+        </li>
+        <li>
+          <strong>Secret blocker</strong>
+          <span>Blocks API keys, private keys, JWTs, GitHub tokens, AWS keys, Telegram tokens, and password assignments before writing to the database.</span>
+        </li>
+        <li>
+          <strong>PII review queue</strong>
+          <span>Non-owner writes containing email addresses, phone numbers, SSN-like patterns, or card numbers are held in Review until you approve them.</span>
+        </li>
+        <li>
+          <strong>OAuth 2.1 + PKCE</strong>
+          <span>Remote connectors authenticate with Dynamic Client Registration, Client ID Metadata Documents, PKCE, and rotating refresh tokens.</span>
+        </li>
+        <li>
+          <strong>Clean JSON backups</strong>
+          <span>Export or import your full workspace anytime with <code>agent-memvault export</code> or the dashboard System tab.</span>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 8. Deploy Options -->
+  <section class="band band-alt">
+    <div class="wrap">
+      <div class="flow-split">
+        <div>
+          <h2>Deploy once, keep your data forever</h2>
+          <p>Start on localhost right now, move to your own free Cloudflare Worker in a few minutes, or self-host with Docker on any VPS. Every mode speaks the exact same MCP protocol.</p>
+        </div>
+        <div class="code-panel">
+          <div class="code-head">
+            <span>Guided Cloudflare deploy</span>
+            <button class="copy-btn" type="button" data-copy="agent-memvault deploy">Copy</button>
+          </div>
+          <pre class="snippet">$ agent-memvault deploy
+Step 1: Verify Cloudflare login (your account)
+Step 2: Create your D1 database &amp; apply migrations
+Step 3: Set MEMORY_TOKEN secret and deploy
+
+Free URL: https://agent-memvault.&lt;you&gt;.workers.dev</pre>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="docs.html#cloudflare">Cloudflare deploy guide</a>
+        <a class="btn" href="docs.html#docker">Docker setup</a>
+        <a class="btn" href="docs.html#relay">Host your own relay bot</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>MemVault — MIT Licensed open-source project</span>
+    <div class="footer-links">
+      <a href="docs.html">Documentation</a>
+      <a href="#setup">Client setup</a>
+      <a href="#telegram">Telegram approvals</a>
+      <a href="https://www.npmjs.com/package/agent-memvault">npm: agent-memvault</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const html = document.documentElement;
+  const saved = localStorage.getItem('mv_site_theme');
+  if (saved === 'light' || saved === 'dark') html.setAttribute('data-theme', saved);
+
+  document.getElementById('theme-toggle').addEventListener('click', () => {
+    const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', next);
+    localStorage.setItem('mv_site_theme', next);
+  });
+
+  async function copyText(text, btn) {
+    try {
+      await navigator.clipboard.writeText(text);
+      const old = btn.textContent;
+      btn.textContent = 'Copied';
+      setTimeout(() => { btn.textContent = old; }, 1600);
+    } catch {
+      btn.textContent = 'Select & copy';
+    }
+  }
+
+  document.querySelectorAll('[data-copy]').forEach(btn => {
+    btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy'), btn));
+  });
+
+  const SNIPPETS = {
+    claude: {
+      desc: 'Run agent-memvault configure claude to print this with your local token filled in.',
+      code: 'claude mcp add --transport http memvault http://127.0.0.1:3131/mcp \\\n  --header "Authorization: Bearer YOUR_TOKEN"'
+    },
+    opencode: {
+      desc: 'Add this entry to your opencode.json configuration file.',
+      code: JSON.stringify({
+        mcp: {
+          memvault: {
+            type: 'remote',
+            url: 'http://127.0.0.1:3131/mcp',
+            headers: { Authorization: 'Bearer YOUR_TOKEN' }
+          }
+        }
+      }, null, 2)
+    },
+    cursor: {
+      desc: 'Works for Cursor, Antigravity, Windsurf, and VS Code MCP clients.',
+      code: JSON.stringify({
+        mcpServers: {
+          memvault: {
+            serverUrl: 'http://127.0.0.1:3131/mcp',
+            headers: { Authorization: 'Bearer YOUR_TOKEN' }
+          }
+        }
+      }, null, 2)
+    },
+    codex: {
+      desc: 'Add this section to ~/.codex/config.toml.',
+      code: '[mcp_servers.memvault]\nurl = "http://127.0.0.1:3131/mcp"\nbearer_token = "YOUR_TOKEN"'
+    },
+    cloud: {
+      desc: 'Cloud web apps need an HTTPS URL — deploy to your own free Cloudflare Worker first.',
+      code: 'Server URL: https://agent-memvault.<your-subdomain>.workers.dev/mcp\nAuth: OAuth 2.1 (PKCE + Dynamic Client Registration)\nScope: memory'
+    }
+  };
+
+  const codeEl = document.getElementById('client-code');
+  const descEl = document.getElementById('client-desc');
+  const copyBtn = document.getElementById('client-copy');
+  let active = 'claude';
+
+  function renderClient(key) {
+    active = key;
+    codeEl.textContent = SNIPPETS[key].code;
+    descEl.textContent = SNIPPETS[key].desc;
+    document.querySelectorAll('[data-client]').forEach(b => {
+      b.setAttribute('aria-selected', b.getAttribute('data-client') === key ? 'true' : 'false');
+    });
+  }
+
+  document.querySelectorAll('[data-client]').forEach(b => {
+    b.addEventListener('click', () => renderClient(b.getAttribute('data-client')));
+  });
+  copyBtn.addEventListener('click', () => copyText(SNIPPETS[active].code, copyBtn));
+  renderClient('claude');
+
+  const tgStatus = document.getElementById('tg-status');
+  document.querySelectorAll('[data-tg]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      tgStatus.textContent = btn.getAttribute('data-tg');
+    });
+  });
+})();
+</script>
+</body>
+</html>
