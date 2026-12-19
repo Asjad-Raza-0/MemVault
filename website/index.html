@@ -114,23 +114,34 @@ Next steps: Run idempotency tests before switching DNS.
   <section id="setup" class="band">
     <div class="wrap">
       <div class="section-intro">
-        <h2>Works with the tools you already use</h2>
-        <p>Select your client to copy the exact command or configuration file. Replace the URL if you deployed to your own Cloudflare Workers domain.</p>
+        <h2>Connect any tool in one line — zero manual file edits</h2>
+        <p>Start MemVault once, then pick your tool below. Optionally paste your Cloudflare Worker URL to update every command live.</p>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px;">
+        <label for="mcp-url-input" style="font-size:13.5px;color:var(--muted);">Server URL:</label>
+        <input id="mcp-url-input" type="url" value="http://127.0.0.1:3131/mcp" placeholder="http://127.0.0.1:3131/mcp" style="flex:1;min-width:260px;max-width:440px;padding:8px 12px;border-radius:6px;border:1px solid var(--border-hi);background:var(--surface);color:var(--fg);font:13.5px/1.2 var(--mono);">
       </div>
       <div class="tabs" role="tablist" aria-label="MCP client setup">
-        <button class="tab-btn" type="button" role="tab" aria-selected="true" data-client="claude">Claude Code</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="true" data-client="auto">Auto (All)</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="claude">Claude Code</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="agy">Antigravity CLI</button>
         <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="opencode">OpenCode</button>
-        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="cursor">Cursor / Antigravity</button>
         <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="codex">Codex</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="gemini">Gemini CLI</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="vscode">VS Code</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="cursor">Cursor</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="windsurf">Windsurf</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="desktop">Claude Desktop</button>
         <button class="tab-btn" type="button" role="tab" aria-selected="false" data-client="cloud">Claude.ai / ChatGPT</button>
       </div>
       <div class="code-panel">
         <div class="code-head">
-          <span id="client-desc">Or run <code>agent-memvault configure claude</code> to print this with your local token filled in.</span>
+          <span id="client-desc">Auto-detects and connects every supported CLI and IDE on your machine with zero file editing.</span>
           <button id="client-copy" class="copy-btn" type="button">Copy</button>
         </div>
         <pre id="client-code" class="snippet"></pre>
       </div>
+      <p style="margin-top:12px;font-size:14px;">First time connecting? Follow the <a href="docs.html#first-time">60-second setup guide</a> or run <code>agent-memvault configure all</code> to print every command pre-filled with your real token.</p>
     </div>
   </section>
 
@@ -340,63 +351,86 @@ Free URL: https://agent-memvault.&lt;you&gt;.workers.dev</pre>
     btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy'), btn));
   });
 
-  const SNIPPETS = {
-    claude: {
-      desc: 'Run agent-memvault configure claude to print this with your local token filled in.',
-      code: 'claude mcp add --transport http memvault http://127.0.0.1:3131/mcp \\\n  --header "Authorization: Bearer YOUR_TOKEN"'
-    },
-    opencode: {
-      desc: 'Add this entry to your opencode.json configuration file.',
-      code: JSON.stringify({
-        mcp: {
-          memvault: {
-            type: 'remote',
-            url: 'http://127.0.0.1:3131/mcp',
-            headers: { Authorization: 'Bearer YOUR_TOKEN' }
-          }
-        }
-      }, null, 2)
-    },
-    cursor: {
-      desc: 'Works for Cursor, Antigravity, Windsurf, and VS Code MCP clients.',
-      code: JSON.stringify({
-        mcpServers: {
-          memvault: {
-            serverUrl: 'http://127.0.0.1:3131/mcp',
-            headers: { Authorization: 'Bearer YOUR_TOKEN' }
-          }
-        }
-      }, null, 2)
-    },
-    codex: {
-      desc: 'Add this section to ~/.codex/config.toml.',
-      code: '[mcp_servers.memvault]\nurl = "http://127.0.0.1:3131/mcp"\nbearer_token = "YOUR_TOKEN"'
-    },
-    cloud: {
-      desc: 'Cloud web apps need an HTTPS URL — deploy to your own free Cloudflare Worker first.',
-      code: 'Server URL: https://agent-memvault.<your-subdomain>.workers.dev/mcp\nAuth: OAuth 2.1 (PKCE + Dynamic Client Registration)\nScope: memory'
-    }
-  };
+  const urlInput = document.getElementById('mcp-url-input');
+  function currentUrl() {
+    return (urlInput.value || 'http://127.0.0.1:3131/mcp').trim().replace(/\/+$/, '');
+  }
+  function isLocal(u) {
+    return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\b/i.test(u);
+  }
+  function getSnippet(key) {
+    const u = currentUrl();
+    const remoteFlags = isLocal(u) ? '' : ` --url ${u} --token YOUR_TOKEN`;
+    const map = {
+      auto: {
+        desc: 'Auto-detects and connects every supported CLI and IDE on your machine — zero manual file edits.',
+        code: `agent-memvault connect all${remoteFlags}`
+      },
+      claude: {
+        desc: 'One-line Claude Code setup. Or run `agent-memvault connect claude` to fill in your local token automatically.',
+        code: `claude mcp add --transport http memvault ${u} --header "Authorization: Bearer YOUR_TOKEN"`
+      },
+      agy: {
+        desc: 'One-line Antigravity CLI (agy) setup — flags must come before `memvault`. Or run `agent-memvault connect agy`.',
+        code: `agy mcp add --type http --header "Authorization: Bearer YOUR_TOKEN" memvault ${u}`
+      },
+      opencode: {
+        desc: 'One-line OpenCode setup. Or run `agent-memvault connect opencode` to update opencode.json automatically.',
+        code: `opencode mcp add memvault --url ${u} --header "Authorization: Bearer YOUR_TOKEN"`
+      },
+      codex: {
+        desc: 'Native Codex CLI uses an env var (set MEMVAULT_TOKEN first), or run `agent-memvault connect codex` to skip the env var.',
+        code: `codex mcp add memvault --url ${u} --bearer-token-env-var MEMVAULT_TOKEN`
+      },
+      gemini: {
+        desc: 'One-line Gemini CLI setup. Or run `agent-memvault connect gemini` to fill in your local token automatically.',
+        code: `gemini mcp add --transport http memvault ${u} --header "Authorization: Bearer YOUR_TOKEN"`
+      },
+      vscode: {
+        desc: 'One-line VS Code (GitHub Copilot) CLI setup. Or run `agent-memvault connect vscode`.',
+        code: `code --add-mcp '{"name":"memvault","type":"http","url":"${u}","headers":{"Authorization":"Bearer YOUR_TOKEN"}}'`
+      },
+      cursor: {
+        desc: 'Auto-updates ~/.cursor/mcp.json without manual edits. Run `agent-memvault configure cursor` for a one-click cursor:// link.',
+        code: `agent-memvault connect cursor${remoteFlags}`
+      },
+      windsurf: {
+        desc: 'Safely merges MemVault into ~/.codeium/windsurf/mcp_config.json without touching existing servers.',
+        code: `agent-memvault connect windsurf${remoteFlags}`
+      },
+      desktop: {
+        desc: 'Automatically adds the stdio bridge to Claude Desktop config on Windows, macOS, and Linux.',
+        code: `agent-memvault connect claude-desktop${remoteFlags}`
+      },
+      cloud: {
+        desc: 'Cloud web apps need an HTTPS URL — deploy to your own free Cloudflare Worker first, then authenticate with OAuth 2.1.',
+        code: `Server URL: ${isLocal(u) ? 'https://agent-memvault.<your-subdomain>.workers.dev/mcp' : u}\nAuth: OAuth 2.1 (PKCE + Dynamic Client Registration)\nScope: memory`
+      }
+    };
+    return map[key] || map.auto;
+  }
 
   const codeEl = document.getElementById('client-code');
   const descEl = document.getElementById('client-desc');
   const copyBtn = document.getElementById('client-copy');
-  let active = 'claude';
+  let active = 'auto';
 
   function renderClient(key) {
     active = key;
-    codeEl.textContent = SNIPPETS[key].code;
-    descEl.textContent = SNIPPETS[key].desc;
+    const item = getSnippet(key);
+    codeEl.textContent = item.code;
+    descEl.textContent = item.desc;
     document.querySelectorAll('[data-client]').forEach(b => {
       b.setAttribute('aria-selected', b.getAttribute('data-client') === key ? 'true' : 'false');
     });
   }
 
+  urlInput.addEventListener('input', () => renderClient(active));
   document.querySelectorAll('[data-client]').forEach(b => {
     b.addEventListener('click', () => renderClient(b.getAttribute('data-client')));
   });
-  copyBtn.addEventListener('click', () => copyText(SNIPPETS[active].code, copyBtn));
-  renderClient('claude');
+  copyBtn.addEventListener('click', () => copyText(getSnippet(active).code, copyBtn));
+  renderClient('auto');
 
   const tgStatus = document.getElementById('tg-status');
   document.querySelectorAll('[data-tg]').forEach(btn => {

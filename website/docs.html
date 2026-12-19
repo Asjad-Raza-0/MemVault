@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Documentation — MemVault</title>
-<meta name="description" content="Step-by-step setup guides for agent-memvault: local SQLite, Cloudflare Workers, shared Telegram bot relay, private @BotFather bot, and Docker.">
+<meta name="description" content="First-time setup and one-line MCP connect commands for Claude Code, Antigravity CLI, OpenCode, Codex, Gemini CLI, VS Code, Cursor, Windsurf, Claude Desktop, and web apps.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232A9D8F' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 3 4 7.5v9L12 21l8-4.5v-9L12 3z'/%3E%3Cpath d='M4 7.5 12 12l8-4.5M12 12v9'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,8 +31,11 @@
 
 <main class="wrap docs-grid">
   <aside class="docs-nav" aria-label="Table of contents">
-    <a href="#local">Local quick start</a>
-    <a href="#cli">CLI commands</a>
+    <a href="#first-time">First-time setup</a>
+    <a href="#one-liners">One-line connect</a>
+    <a href="#native">Native CLI commands</a>
+    <a href="#web-apps">Claude.ai / ChatGPT</a>
+    <a href="#cli">CLI reference</a>
     <a href="#telegram">Telegram setup</a>
     <a href="#relay">Host shared relay bot</a>
     <a href="#cloudflare">Deploy to Cloudflare</a>
@@ -41,25 +44,132 @@
   </aside>
 
   <article class="docs-body">
-    <section id="local">
+    <section id="first-time">
       <h1>MemVault documentation</h1>
-      <p class="lead">Everything needed to run MemVault locally, connect your AI tools, enable Telegram approvals, or deploy free to your own Cloudflare account.</p>
-      <h2>Local quick start</h2>
+      <p class="lead">Everything needed to install MemVault, connect your AI tools in one line without editing config files, enable Telegram approvals, or deploy free to your own Cloudflare account.</p>
+
+      <h2>First-time setup (60 seconds)</h2>
       <p>Requires Node.js 22.5 or newer (uses the built-in <code>node:sqlite</code> module — no compiler needed).</p>
-      <div class="code-panel">
-        <div class="code-head"><span>Terminal</span></div>
-        <pre class="snippet">npm install -g agent-memvault
+      <ol>
+        <li><strong>Install and start MemVault</strong> in your terminal:
+          <div class="code-panel" style="margin-top:8px;">
+            <div class="code-head"><span>Terminal 1 — keep this running</span><button class="copy-btn" type="button" data-copy="npm install -g agent-memvault && agent-memvault">Copy</button></div>
+            <pre class="snippet">npm install -g agent-memvault
 agent-memvault</pre>
+          </div>
+          MemVault automatically creates <code>~/.memvault/config.json</code> (with a random Owner Token) and initializes <code>~/.memvault/memvault.db</code>.
+        </li>
+        <li><strong>Open your dashboard</strong> at <code>http://127.0.0.1:3131/app</code> and paste the printed Owner Token to sign in. <em>(Lost it? Run <code>agent-memvault token</code>.)</em></li>
+        <li><strong>(Recommended) Create a scoped key:</strong> go to <strong>Access → New key</strong> to create an <code>amk_</code> key per tool (or skip for now and use your local Owner Token automatically).</li>
+        <li><strong>Connect your AI tools in one line</strong> — open a <strong>second terminal</strong> and run:
+          <div class="code-panel" style="margin-top:8px;">
+            <div class="code-head"><span>Terminal 2 — zero manual file edits</span><button class="copy-btn" type="button" data-copy="agent-memvault connect all">Copy</button></div>
+            <pre class="snippet">agent-memvault connect all</pre>
+          </div>
+          That detects and connects every supported CLI and IDE on your machine automatically.
+        </li>
+        <li><strong>Verify it works:</strong> restart your AI tool (if open) and ask:
+          <blockquote>“Call <code>whoami</code> and <code>get_context</code> for this project.”</blockquote>
+        </li>
+      </ol>
+    </section>
+
+    <section id="one-liners">
+      <h2>One-line auto-connect (recommended)</h2>
+      <p>Run any of these commands to connect a single tool automatically — <code>agent-memvault</code> either runs the tool’s native CLI command or safely merges MemVault into its config file without deleting existing servers.</p>
+      <div class="code-panel">
+        <div class="code-head"><span>Auto-connect commands (local server)</span><button class="copy-btn" type="button" data-copy="agent-memvault connect all">Copy all</button></div>
+        <pre class="snippet">agent-memvault connect all             # Every detected tool at once
+agent-memvault connect claude          # Claude Code
+agent-memvault connect agy             # Antigravity CLI &amp; App/IDE
+agent-memvault connect opencode        # OpenCode
+agent-memvault connect codex           # OpenAI Codex CLI &amp; App
+agent-memvault connect gemini          # Gemini CLI
+agent-memvault connect vscode          # VS Code (GitHub Copilot)
+agent-memvault connect cursor          # Cursor IDE
+agent-memvault connect windsurf        # Windsurf IDE
+agent-memvault connect claude-desktop  # Claude Desktop (stdio bridge)</pre>
       </div>
-      <ol style="margin-top:16px;">
-        <li>MemVault creates <code>~/.memvault/config.json</code> with a random owner token and initializes <code>~/.memvault/memvault.db</code>.</li>
-        <li>Your browser opens <code>http://127.0.0.1:3131/app</code>. Paste the printed owner token to unlock the dashboard.</li>
-        <li>Create scoped <code>amk_</code> keys in the Access tab (one per AI tool) or run <code>agent-memvault configure claude</code>.</li>
+      <p style="margin-top:14px;"><strong>Using a Cloudflare Worker URL or scoped <code>amk_</code> key?</strong> Pass <code>--url</code> and <code>--token</code>:</p>
+      <div class="code-panel">
+        <div class="code-head"><span>Connect to a remote MemVault URL</span></div>
+        <pre class="snippet">agent-memvault connect claude --url https://YOUR-WORKER.workers.dev/mcp --token amk_YOUR_KEY
+agent-memvault connect agy    --url https://YOUR-WORKER.workers.dev/mcp --token amk_YOUR_KEY</pre>
+      </div>
+    </section>
+
+    <section id="native">
+      <h2>Native one-line CLI commands</h2>
+      <p>Prefer calling each tool’s own CLI directly? Replace <code>YOUR_URL</code> (default: <code>http://127.0.0.1:3131/mcp</code>) and <code>YOUR_TOKEN</code> — or run <code>agent-memvault configure all</code> to print every line pre-filled with your real local token.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Tool</th><th>One-line command</th><th>Verify</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Claude Code</strong></td>
+              <td><code>claude mcp add --transport http memvault YOUR_URL --header "Authorization: Bearer YOUR_TOKEN"</code></td>
+              <td><code>claude mcp list</code></td>
+            </tr>
+            <tr>
+              <td><strong>Antigravity CLI (<code>agy</code>)</strong></td>
+              <td><code>agy mcp add --type http --header "Authorization: Bearer YOUR_TOKEN" memvault YOUR_URL</code><br><span style="font-size:13px;">(Flags must come <strong>before</strong> <code>memvault</code>.)</span></td>
+              <td><code>agy mcp list</code> or <code>/mcp</code></td>
+            </tr>
+            <tr>
+              <td><strong>Gemini CLI</strong></td>
+              <td><code>gemini mcp add --transport http memvault YOUR_URL --header "Authorization: Bearer YOUR_TOKEN"</code></td>
+              <td><code>gemini mcp list</code></td>
+            </tr>
+            <tr>
+              <td><strong>OpenCode</strong></td>
+              <td><code>opencode mcp add memvault --url YOUR_URL --header "Authorization: Bearer YOUR_TOKEN"</code></td>
+              <td><code>opencode mcp list</code></td>
+            </tr>
+            <tr>
+              <td><strong>OpenAI Codex CLI</strong></td>
+              <td><code>codex mcp add memvault --url YOUR_URL --bearer-token-env-var MEMVAULT_TOKEN</code><br><span style="font-size:13px;">Set <code>MEMVAULT_TOKEN</code> in your shell, or run <code>agent-memvault connect codex</code> to skip the env var.</span></td>
+              <td><code>codex mcp list</code></td>
+            </tr>
+            <tr>
+              <td><strong>VS Code (Copilot)</strong></td>
+              <td><code>code --add-mcp '{"name":"memvault","type":"http","url":"YOUR_URL","headers":{"Authorization":"Bearer YOUR_TOKEN"}}'</code></td>
+              <td>Command Palette → <code>MCP: List Servers</code></td>
+            </tr>
+            <tr>
+              <td><strong>Cursor IDE</strong></td>
+              <td>Run <code>agent-memvault configure cursor</code> to get a one-click <code>cursor://</code> install link, or <code>agent-memvault connect cursor</code>.</td>
+              <td>Cursor Settings → MCP</td>
+            </tr>
+            <tr>
+              <td><strong>Windsurf IDE</strong></td>
+              <td>Run <code>agent-memvault connect windsurf</code> (safely merges into <code>~/.codeium/windsurf/mcp_config.json</code>).</td>
+              <td>Settings → Cascade → MCP Servers</td>
+            </tr>
+            <tr>
+              <td><strong>Claude Desktop</strong></td>
+              <td>Run <code>agent-memvault connect claude-desktop</code> (adds the stdio bridge automatically for Windows, macOS, and Linux).</td>
+              <td>Restart app → Settings → Developer → MCP</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="web-apps">
+      <h2>Web apps: Claude.ai, ChatGPT &amp; Lovable</h2>
+      <p>Cloud web apps require a public <strong>HTTPS</strong> URL — they cannot reach <code>127.0.0.1:3131</code> on your laptop.</p>
+      <ol>
+        <li>Deploy MemVault to your own free Cloudflare Workers account (see <a href="#cloudflare">Deploy to Cloudflare</a> below).</li>
+        <li>In Claude.ai, ChatGPT, or Lovable, add a new remote MCP connector using URL: <code>https://YOUR-WORKER.workers.dev/mcp</code>.</li>
+        <li>Choose <strong>OAuth</strong> authentication. MemVault handles OAuth 2.1 + PKCE + Dynamic Client Registration automatically.</li>
+        <li>Approve the sign-in request inside your dashboard or straight from Telegram (when Telegram Guard is enabled) — you never have to paste your Owner Token into a browser.</li>
       </ol>
     </section>
 
     <section id="cli">
-      <h2>CLI commands</h2>
+      <h2>CLI reference</h2>
       <div class="table-wrap">
         <table>
           <thead>
@@ -67,7 +177,8 @@ agent-memvault</pre>
           </thead>
           <tbody>
             <tr><td><code>agent-memvault</code></td><td>Starts the local server, dashboard, and Telegram poller on port 3131.</td></tr>
-            <tr><td><code>agent-memvault configure claude</code></td><td>Prints the command for Claude Code (also supports <code>opencode</code>, <code>cursor</code>, <code>antigravity</code>, <code>codex</code>).</td></tr>
+            <tr><td><code>agent-memvault connect &lt;tool&gt;</code></td><td>Auto-connects a client (<code>claude</code>, <code>agy</code>, <code>opencode</code>, <code>codex</code>, <code>gemini</code>, <code>vscode</code>, <code>cursor</code>, <code>windsurf</code>, <code>claude-desktop</code>, or <code>all</code>).</td></tr>
+            <tr><td><code>agent-memvault configure &lt;tool&gt;</code></td><td>Prints the pre-filled one-line command (or <code>all</code>) without modifying anything. Add <code>--apply</code> to run it.</td></tr>
             <tr><td><code>agent-memvault deploy</code></td><td>Walks through deploying MemVault into your own free Cloudflare account.</td></tr>
             <tr><td><code>agent-memvault stdio --url U --token T</code></td><td>Bridges stdio-only MCP desktop clients to an HTTP MemVault endpoint.</td></tr>
             <tr><td><code>agent-memvault export --out backup.json</code></td><td>Saves a complete JSON backup of your vault.</td></tr>
@@ -169,6 +280,18 @@ npx wrangler deploy</pre>
     const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     html.setAttribute('data-theme', next);
     localStorage.setItem('mv_site_theme', next);
+  });
+  document.querySelectorAll('[data-copy]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(btn.getAttribute('data-copy'));
+        const old = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = old; }, 1600);
+      } catch {
+        btn.textContent = 'Select & copy';
+      }
+    });
   });
 })();
 </script>
