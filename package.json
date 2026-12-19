@@ -4,6 +4,14 @@
   "description": "Local-first, zero-cost persistent shared memory (MCP) for AI coding agents — runs on localhost (SQLite) or your own free Cloudflare Workers account, with optional shared Telegram bot approvals.",
   "type": "module",
   "license": "MIT",
+  "homepage": "https://agent-memvault.pages.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Asjad-Raza-0/MemVault.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Asjad-Raza-0/MemVault/issues"
+  },
   "keywords": [
     "mcp",
     "model-context-protocol",

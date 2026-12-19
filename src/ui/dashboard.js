@@ -1938,7 +1938,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     const tg = S.tg || { mode: 'none', configured: false, chat_id_set: false, settings: {} };
     const st = tg.settings || {};
     const chatIn = h('input', { value: st.tg_chat_id || '', placeholder: tg.chat_id_env ? 'Set via TELEGRAM_CHAT_ID secret' : 'Numeric chat ID (send /id to bot)', disabled: !!tg.chat_id_env });
-    const relayIn = h('input', { value: tg.relay_url || st.tg_relay_url || '', placeholder: tg.relay_env ? 'Set via TELEGRAM_RELAY_URL' : 'https://your-relay.workers.dev (shared bot)', disabled: !!tg.relay_env });
+    const relayIn = h('input', { value: tg.relay_url || st.tg_relay_url || '', placeholder: tg.relay_env ? 'Set via TELEGRAM_RELAY_URL' : 'https://memvault-telegram-relay.denver-bim.workers.dev', disabled: !!tg.relay_env });
     const botTokIn = h('input', { type: 'password', autocomplete: 'off', placeholder: tg.token_env ? 'Set via TELEGRAM_BOT_TOKEN' : 'Optional: own @BotFather token (local long-polling)', disabled: !!tg.token_env });
     const saveTg = patch => act(() => api('POST', '/api/telegram', patch), 'Saved settings');
 

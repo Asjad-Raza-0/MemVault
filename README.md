@@ -2,6 +2,10 @@
 
 Local-first, zero-cost persistent shared memory over **Model Context Protocol (MCP)** for AI coding agents (**Claude Code, OpenCode, Cursor, Antigravity, Codex, Claude.ai, ChatGPT, and Lovable**).
 
+- **Website:** [agent-memvault.pages.dev](https://agent-memvault.pages.dev) · **Docs:** [agent-memvault.pages.dev/docs.html](https://agent-memvault.pages.dev/docs.html)
+- **Shared Telegram Bot:** [@TheMemVault_bot](https://t.me/TheMemVault_bot) · Relay URL: `https://memvault-telegram-relay.denver-bim.workers.dev`
+- **Source:** [github.com/Asjad-Raza-0/MemVault](https://github.com/Asjad-Raza-0/MemVault)
+
 - **Zero central database:** Your memories live on **your own computer** (`~/.memvault/memvault.db`) or in **your own free Cloudflare account** (D1 SQLite).
 - **$0 to run:** Built on Node.js 22.5+ built-in `node:sqlite` (zero native addons) and optional Cloudflare Workers Free tier.
 - **Telegram approvals:** Share one Telegram bot relay by entering only your numeric Chat ID, or plug in your own private `@BotFather` token (uses long polling on localhost — no webhook or domain required).
@@ -36,7 +40,7 @@ agent-memvault configure codex
 
 Open **Access → Telegram bot approvals** in `/app`:
 
-1. **Shared bot relay (easiest):** Send `/id` to the shared bot in Telegram, paste the relay URL + your numeric Chat ID in the dashboard, click **Save**, and click **Send test**.
+1. **Shared bot relay (easiest):** Send `/id` to [@TheMemVault_bot](https://t.me/TheMemVault_bot) in Telegram, paste the relay URL `https://memvault-telegram-relay.denver-bim.workers.dev` and your numeric Chat ID in the dashboard, click **Save**, and click **Send test**.
 2. **Your own private bot (zero relay):** Create a bot with `@BotFather` (`/newbot`).
    - On **localhost**: paste the bot token in the dashboard — MemVault uses long polling automatically.
    - On **Cloudflare Workers**: run `npx wrangler secret put TELEGRAM_BOT_TOKEN`, then click **Register webhook**.

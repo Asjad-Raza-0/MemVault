@@ -1,6 +1,7 @@
 .wrangler/
-.dev.vars
 .env
+.dev.vars
+Telegram-tocken.txt
 wrangler.toml
 telegram-relay/wrangler.toml
 node_modules/
