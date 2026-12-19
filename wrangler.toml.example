@@ -1,0 +1,50 @@
+# Copy this file to wrangler.toml and replace the placeholders with your OWN Cloudflare IDs.
+# Or run: npx agent-memvault deploy  (guided setup)
+
+name = "agent-memvault"
+main = "dist/worker.js"
+compatibility_date = "2026-12-01"
+# account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
+
+# Non-secret configuration. Set secrets with:
+#   npx wrangler secret put MEMORY_TOKEN
+#   npx wrangler secret put TELEGRAM_BOT_TOKEN      # Optional: your own @BotFather bot
+#   npx wrangler secret put TELEGRAM_CHAT_ID        # Optional: your numeric chat ID
+[vars]
+# Optional: restrict dashboard API via Cloudflare Access
+# ACCESS_TEAM_DOMAIN = "your-team.cloudflareaccess.com"
+# ACCESS_AUD = "your-access-aud"
+# ACCESS_ALLOWED_EMAILS = "you@example.com"
+
+# Optional: restrict OAuth redirect URIs (comma-separated)
+# OAUTH_REDIRECT_ALLOW = ""
+
+# Optional: shared Telegram bot relay URL (so you only enter your Chat ID in the dashboard)
+# TELEGRAM_RELAY_URL = "https://your-relay.workers.dev"
+
+# D1 database binding (required).
+# Create with: npx wrangler d1 create agent-memvault-db
+[[d1_databases]]
+binding = "DB"
+database_name = "agent-memvault-db"
+database_id = "YOUR_D1_DATABASE_ID"
+
+# Optional: Workers AI binding for semantic search embeddings (@cf/baai/bge-small-en-v1.5)
+# [ai]
+# binding = "AI"
+
+# Optional: Vectorize index for semantic memory search (384 dims, cosine)
+# Create with: npx wrangler vectorize create agent-memvault-idx --dimensions=384 --metric=cosine
+# [[vectorize]]
+# binding = "VEC"
+# index_name = "agent-memvault-idx"
+
+# Optional: R2 bucket for scheduled JSON backups
+# Create with: npx wrangler r2 bucket create agent-memvault-backups
+# [[r2_buckets]]
+# binding = "BACKUP_BUCKET"
+# bucket_name = "agent-memvault-backups"
+
+# Daily maintenance & optional backup cron (03:00 UTC)
+[triggers]
+crons = ["0 3 * * *"]

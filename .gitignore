@@ -1,0 +1,14 @@
+.wrangler/
+.dev.vars
+.env
+wrangler.toml
+telegram-relay/wrangler.toml
+node_modules/
+dist/
+*.db
+*.db-wal
+*.db-shm
+.agents/
+.claude/
+.taste-skill/
+skills-lock.json

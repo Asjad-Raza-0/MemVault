@@ -1,0 +1,47 @@
+{
+  "name": "agent-memvault",
+  "version": "3.0.0",
+  "description": "Local-first, zero-cost persistent shared memory (MCP) for AI coding agents — runs on localhost (SQLite) or your own free Cloudflare Workers account, with optional shared Telegram bot approvals.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "memory",
+    "ai-agents",
+    "claude",
+    "opencode",
+    "cursor",
+    "codex",
+    "antigravity",
+    "sqlite",
+    "cloudflare-workers",
+    "telegram",
+    "local-first"
+  ],
+  "bin": {
+    "agent-memvault": "./bin/agent-memvault.js"
+  },
+  "files": [
+    "bin/",
+    "dist/node.js",
+    "dist/worker.js",
+    "migrations/",
+    "wrangler.toml.example",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev:worker": "npx wrangler dev",
+    "start": "node bin/agent-memvault.js start",
+    "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}

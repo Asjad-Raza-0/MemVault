@@ -1,0 +1,18 @@
+# Copy this file to .dev.vars and fill in your values.
+# Used only for local development (`wrangler dev`).
+
+# Owner tokens (at least one required). Agents authenticate with these as Bearer tokens.
+MEMORY_TOKEN=your-owner-token-here
+MEMORY_TOKEN_2=
+
+# Optional: Cloudflare Access (mTLS-style) for the web UI / dashboard.
+# ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
+# ACCESS_AUD=agent-memory
+# ACCESS_ALLOWED_EMAILS=you@example.com
+
+# Optional: restrict which OAuth redirect URIs are allowed.
+# OAUTH_REDIRECT_ALLOW=https://claude.ai/api/mcp/auth_callback
+
+# Optional: Telegram Bot for human-in-the-loop approvals & alerts.
+# TELEGRAM_BOT_TOKEN=123456789:ABCdef...
+# TELEGRAM_CHAT_ID=123456789
