@@ -1,0 +1,21 @@
+services:
+  memvault:
+    build: .
+    container_name: agent-memvault
+    restart: unless-stopped
+    ports:
+      - "3131:3131"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3131"
+      DB_PATH: "/data/memvault.db"
+      MEMORY_TOKEN: "${MEMORY_TOKEN:?Set MEMORY_TOKEN in .env (min 16 chars)}"
+      TELEGRAM_RELAY_URL: "${TELEGRAM_RELAY_URL:-}"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+    volumes:
+      - memvault_data:/data
+
+volumes:
+  memvault_data:
