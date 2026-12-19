@@ -13,3 +13,4 @@ dist/
 .claude/
 .taste-skill/
 skills-lock.json
+post/

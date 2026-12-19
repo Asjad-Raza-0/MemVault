@@ -1,140 +1,422 @@
-# MemVault (`agent-memvault`)
+<div align="center">
 
-Local-first, zero-cost persistent shared memory over **Model Context Protocol (MCP)** for AI coding agents (**Claude Code, Antigravity CLI, OpenCode, Codex, Gemini CLI, VS Code, Cursor, Windsurf, Claude Desktop, Claude.ai, ChatGPT, and Lovable**).
+<h1>MemVault</h1>
+<p><strong>Local-first, zero-cost persistent shared memory over MCP for every AI coding agent.</strong></p>
 
-- **Website:** [agent-memvault.pages.dev](https://agent-memvault.pages.dev) · **Docs:** [agent-memvault.pages.dev/docs.html](https://agent-memvault.pages.dev/docs.html)
-- **Shared Telegram Bot:** [@TheMemVault_bot](https://t.me/TheMemVault_bot) · Relay URL: `https://memvault-telegram-relay.denver-bim.workers.dev`
-- **Source:** [github.com/Asjad-Raza-0/MemVault](https://github.com/Asjad-Raza-0/MemVault)
-- **npm:** [npmjs.com/package/agent-memvault](https://www.npmjs.com/package/agent-memvault)
+<p>
+  <a href="https://www.npmjs.com/package/agent-memvault"><img src="https://img.shields.io/npm/v/agent-memvault?color=2A9D8F&label=npm" alt="npm version" /></a>
+  <a href="https://github.com/Asjad-Raza-0/MemVault/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-2A9D8F" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D22.5.0-34B888" alt="Node.js >= 22.5.0" />
+  <img src="https://img.shields.io/badge/MCP-2024--11--05%20%E2%80%93%202026--07--28-45C0B2" alt="MCP compatible" />
+  <img src="https://img.shields.io/badge/cost-%240%20free%20forever-34B888" alt="$0 cost" />
+</p>
 
-- **Zero central database:** Your memories live on **your own computer** (`~/.memvault/memvault.db`) or in **your own free Cloudflare account** (D1 SQLite).
-- **$0 to run:** Built on Node.js 22.5+ built-in `node:sqlite` (zero native addons) and optional Cloudflare Workers Free tier.
-- **Telegram approvals:** Share one Telegram bot relay by entering only your numeric Chat ID, or plug in your own private `@BotFather` token (uses long polling on localhost — no webhook or domain required).
-- **Safe by default:** Automatic secret blocker, PII review queue, scoped `amk_` API keys, OAuth 2.1 + PKCE, and full JSON export/import.
+<p>
+  <a href="https://agent-memvault.pages.dev">Website</a> &nbsp;·&nbsp;
+  <a href="docs/GUIDE.md">Full Guide</a> &nbsp;·&nbsp;
+  <a href="https://agent-memvault.pages.dev/docs.html">Online Docs</a> &nbsp;·&nbsp;
+  <a href="https://www.npmjs.com/package/agent-memvault">npm</a> &nbsp;·&nbsp;
+  <a href="https://t.me/TheMemVault_bot">Telegram Bot</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Asjad-Raza-0/MemVault/issues">Issues</a>
+</p>
 
----
+<br />
 
-## First-Time Setup (Start to Connected in 60 Seconds)
+<img src="docs/assets/connect-demo.gif" alt="MemVault 60-second install, connect all tools, verify, and cross-tool handoff demo" width="900" />
 
-Requires Node.js `>= 22.5.0`.
-
-1. **Install and start MemVault** (creates `~/.memvault/config.json` + `~/.memvault/memvault.db`):
-   ```bash
-   npm install -g agent-memvault
-   agent-memvault
-   ```
-   Copy the **Owner Token** printed in the terminal (you can always run `agent-memvault token` later).
-2. **Unlock your dashboard** at `http://127.0.0.1:3131/app` using your Owner Token.
-   *(Optional: open **Access → New key** to create a separate scoped `amk_` key for each AI tool.)*
-3. **Connect any AI tool in one line** — open a **second terminal** while MemVault runs (no manual file edits needed!):
-   ```bash
-   agent-memvault connect all       # Auto-connects every detected tool at once
-   ```
-   Or connect one tool at a time:
-   ```bash
-   agent-memvault connect claude          # Claude Code
-   agent-memvault connect agy             # Antigravity CLI & App/IDE
-   agent-memvault connect opencode        # OpenCode
-   agent-memvault connect codex           # OpenAI Codex CLI & App
-   agent-memvault connect gemini          # Gemini CLI
-   agent-memvault connect vscode          # VS Code (GitHub Copilot)
-   agent-memvault connect cursor          # Cursor IDE
-   agent-memvault connect windsurf        # Windsurf IDE
-   agent-memvault connect claude-desktop  # Claude Desktop (stdio bridge)
-   ```
-   Using a **Cloudflare Worker URL** or scoped `amk_` key? Pass `--url` and `--token`:
-   ```bash
-   agent-memvault connect claude --url https://YOUR-WORKER.workers.dev/mcp --token amk_YOUR_KEY
-   ```
-4. **Verify it works** — restart your AI tool and ask:
-   > *"Call `whoami` and `get_context` for this project."*
+</div>
 
 ---
 
-## Native One-Line Commands (No `agent-memvault` CLI Needed)
+## Executive Summary
 
-Replace `YOUR_URL` (`http://127.0.0.1:3131/mcp` or `https://YOUR-WORKER.workers.dev/mcp`) and `YOUR_TOKEN`:
+**MemVault** (`agent-memvault`) gives all of your AI coding agents — **Claude Code, Antigravity CLI (`agy`), OpenCode, OpenAI Codex, Gemini CLI, VS Code (GitHub Copilot), Cursor, Windsurf, Claude Desktop, Claude.ai, ChatGPT, and Lovable** — one shared, persistent, security-hardened memory vault over the **Model Context Protocol (MCP)**.
 
-| Tool | One-line command |
+- **Zero central database:** Your memories live on **your own computer** (`~/.memvault/memvault.db` via Node.js 22.5+ built-in `node:sqlite`) or in **your own free Cloudflare account** (D1 SQLite).
+- **$0 to run:** Zero native addons, zero Docker requirement for local use, and optional 24/7 hosting on Cloudflare Workers Free.
+- **One-line auto-connect:** Connect 9 local CLIs and IDEs automatically with `agent-memvault connect all` — no manual JSON/TOML edits.
+- **Safe by default:** Automatic secret blocker (11 patterns), PII review queue, scoped `amk_` API keys with 4-tier RBAC, OAuth 2.1 + PKCE, version history with redaction, and optional **Telegram Guard** mobile approvals.
+
+---
+
+## The Problem with New Sessions — and How MemVault Solves It
+
+Modern AI coding assistants suffer from **session amnesia**:
+
+| Without MemVault | With MemVault |
 | --- | --- |
-| **Claude Code** | `claude mcp add --transport http memvault YOUR_URL --header "Authorization: Bearer YOUR_TOKEN"` |
-| **Antigravity CLI (`agy`)** | `agy mcp add --type http --header "Authorization: Bearer YOUR_TOKEN" memvault YOUR_URL` *(flags must come before `memvault`)* |
-| **Gemini CLI** | `gemini mcp add --transport http memvault YOUR_URL --header "Authorization: Bearer YOUR_TOKEN"` |
-| **OpenCode** | `opencode mcp add memvault --url YOUR_URL --header "Authorization: Bearer YOUR_TOKEN"` |
-| **OpenAI Codex CLI** | `codex mcp add memvault --url YOUR_URL --bearer-token-env-var MEMVAULT_TOKEN` *(set `MEMVAULT_TOKEN=YOUR_TOKEN`, or use `agent-memvault connect codex`)* |
-| **VS Code (Copilot)** | `code --add-mcp '{"name":"memvault","type":"http","url":"YOUR_URL","headers":{"Authorization":"Bearer YOUR_TOKEN"}}'` |
-| **Cursor IDE** | `agent-memvault connect cursor` *(also prints a one-click `cursor://` install link)* |
-| **Windsurf IDE** | `agent-memvault connect windsurf` |
-| **Claude Desktop** | `agent-memvault connect claude-desktop` |
-| **Claude.ai / ChatGPT / Lovable** | Require public HTTPS — deploy to your own free Cloudflare Worker, then add `https://YOUR-WORKER.workers.dev/mcp` as a remote MCP connector with **OAuth** (no token pasting needed). |
+| **Fresh chat = blank slate.** Every new session forgets yesterday's architectural decisions, constraints, and dead ends. | **Instant briefing.** `get_context` starts every session with a token-budgeted summary of rules, goals, decisions, gotchas, and the last session handoff. |
+| **Tool-switching silos.** Context built in Claude Code is invisible to Cursor, Codex, Antigravity CLI, or OpenCode. | **One shared brain.** End work with `save_session` in one tool; pick up immediately in any other connected tool. |
+| **Token bloat.** Re-pasting old transcripts and giant docs wastes context window and slows answers. | **Token-budgeted packs.** Choose `minimal` (1,000), `default` (2,500), `coding` (3,500), `planning` (3,500), or `full` (5,000) tokens — overflow notes appear as titles only. |
+| **Messy, stale notes.** Scattered markdown files accumulate contradictions, duplicates, and outdated TODOs. | **Structured lifecycle.** 11 typed kinds, `supersede_memory`, `merge_memories`, auto-expiry (`expires_in_days`), version snapshots, and 90-day stale detection. |
+| **Accidental secret leaks.** Pasting context into flat files risks committing API keys or personal data. | **Guardrails built in.** Blocks 11 secret patterns outright, flags PII into a Review queue, and supports `redact_memory` across full version history. |
 
-Print **every** one-liner pre-filled with your real local token anytime:
-```bash
-agent-memvault configure all
+```text
+  Claude Code ──┐
+  Antigravity ──┤                               ┌── Local node:sqlite (~/.memvault/memvault.db)
+  OpenCode ─────┼──► MemVault MCP Server ───────┤
+  Codex / CLI ──┤    (27 tools · RBAC · OAuth)  └── Cloudflare D1 (+ Workers AI · Vectorize · R2)
+  Cursor / IDE ─┘               │
+                                └──► Optional Telegram Guard (Shared Relay or Private @BotFather)
 ```
 
 ---
 
-## Telegram Approvals (Two Options)
+## Visual Feature Breakdown
 
-Open **Access → Telegram bot approvals** in `/app`:
+### Key Capabilities
 
-1. **Shared bot relay (easiest):** Send `/id` to [@TheMemVault_bot](https://t.me/TheMemVault_bot) in Telegram, paste the relay URL `https://memvault-telegram-relay.denver-bim.workers.dev` and your numeric Chat ID in the dashboard, click **Save**, and click **Send test**.
-2. **Your own private bot (zero relay):** Create a bot with `@BotFather` (`/newbot`).
-   - On **localhost**: paste the bot token in the dashboard — MemVault uses long polling automatically.
-   - On **Cloudflare Workers**: run `npx wrangler secret put TELEGRAM_BOT_TOKEN`, then click **Register webhook**.
+| Area | Highlights |
+| --- | --- |
+| **MCP Toolset (27 Tools)** | Briefing (`get_context`), capture (`remember`, `save_session`), search (`search_memory`, `list_memories`, `list_sessions`), inspection (`get_memory`, `get_session`, `memory_history`, `whoami`, `memory_stats`), curation (`update_memory`, `update_session`, `link_memories`, `supersede_memory`, `merge_memories`), safety (`forget_memory`, `bulk_forget`, `redact_memory`, `delete_session`), projects (`upsert_project`, `list_projects`), review (`list_proposals`, `approve_proposal`, `reject_proposal`), and portability (`export_memory`, `import_memory`). |
+| **11 Memory Kinds** | `decision` · `constraint` · `avoid` · `gotcha` · `lesson` · `goal` · `todo` · `preference` · `profile` · `fact` · `note` |
+| **5 Knowledge Links** | `relates_to` · `depends_on` · `supersedes` · `blocks` · `derived_from` |
+| **Role-Based Access (RBAC)** | Per-key scoped `amk_` tokens across `none` / `read` / `propose` / `write` with global, per-project, and `*` wildcard grants. Read-only keys don't even see write tools in their MCP schema. |
+| **Secret & PII Guards** | Blocks private keys, `sk-`, `amk_/amo_/amr_/amc_`, GitHub tokens, AWS `AKIA`, Google `AIza`, Slack `xox`, JWTs, Telegram bot tokens, Bearer tokens, and credential assignments. Flags emails, phones, SSN-like numbers, and Luhn-valid cards for owner review. |
+| **OAuth 2.1 & Protocol** | Speaks legacy MCP (`2024-11-05` .. `2025-11-25`) and stateless `2026-07-28`. Built-in OAuth 2.1 + PKCE + Dynamic Client Registration for Claude.ai, ChatGPT, and Lovable. |
+| **Embedded Dashboard** | Full Archive Slate workspace at `/app` with dark & light modes, `Ctrl+K` / `Cmd+K` quick jump, Overview, Memories/Sessions, interactive Knowledge Graph, Review queue, Access & Telegram settings, and System health/backups. |
+| **Optional Cloud Superpowers** | On Cloudflare Workers Free: 24/7 global HTTPS, D1 SQLite + FTS5, optional Workers AI (`@cf/baai/bge-small-en-v1.5`) + Vectorize semantic search, and optional R2 daily cron backups (`03:00 UTC`). |
 
-### Deploying the Shared Telegram Bot Relay (Maintainers)
+### Screenshots
 
-See [telegram-relay/README.md](telegram-relay/README.md) for the 2-minute Cloudflare Workers Free deployment guide.
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Overview &amp; One-Line Connect (Dark)</strong><br /><br />
+      <img src="docs/assets/dashboard-overview.png" alt="MemVault dashboard overview in dark mode" />
+    </td>
+    <td width="50%" align="center">
+      <strong>Overview &amp; Projects (Light)</strong><br /><br />
+      <img src="docs/assets/dashboard-overview-light.png" alt="MemVault dashboard overview in light mode" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Memories &amp; Session Handoffs</strong><br /><br />
+      <img src="docs/assets/dashboard-memories.png" alt="MemVault memories table showing pinned, pending, and typed notes" />
+    </td>
+    <td width="50%" align="center">
+      <strong>Interactive Knowledge Graph</strong><br /><br />
+      <img src="docs/assets/dashboard-graph.png" alt="MemVault interactive force-directed knowledge graph" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Proposal &amp; PII Review Queue</strong><br /><br />
+      <img src="docs/assets/dashboard-review.png" alt="MemVault review queue for approving or rejecting agent proposals" />
+    </td>
+    <td width="50%" align="center">
+      <strong>Scoped Keys, Policies &amp; Telegram Guard</strong><br /><br />
+      <img src="docs/assets/dashboard-access.png" alt="MemVault access control, security policies, and Telegram bot approval settings" />
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>Additional Visual Slots &amp; Video Walkthrough (Placeholders)</strong></summary>
+
+- **Full Narrated Video Walkthrough (MP4):**
+  `<!-- PLACEHOLDER: Upload a 60–90s MP4 screen recording via GitHub's README editor drag-and-drop so it renders as an inline <video> player, or paste a YouTube/Loom link here. -->`
+  *Recommended chapters: 0:00 Local install · 0:20 `agent-memvault connect all` · 0:40 Calling `whoami` & `get_context` · 0:55 Switching from Claude Code to Cursor/Antigravity.*
+- **Telegram Mobile Approval Screenshot:**
+  `<!-- PLACEHOLDER: docs/assets/telegram-approval.png — Screenshot showing an Approve / Deny button notification inside Telegram. -->`
+- **Multi-Client Live Demo Screenshot:**
+  `<!-- PLACEHOLDER: docs/assets/live-handoff.png — Side-by-side capture of Claude Code saving a session and Cursor/agy loading it. -->`
+
+</details>
 
 ---
 
-## Deploy to Your Own Free Cloudflare Account (24/7 + Web Apps)
+## Quickstart (60 Seconds)
 
-Use this mode if you also want **Claude.ai**, **ChatGPT**, or **Lovable** (cloud apps that require a public HTTPS URL) or 24/7 Telegram webhooks:
+**Requirement:** Node.js `>= 22.5.0` (uses built-in `node:sqlite` — no compiler or native builds).
+
+### 1. Install and start MemVault
+```bash
+npm install -g agent-memvault
+agent-memvault
+```
+This creates `~/.memvault/config.json` (random Owner Token, mode `0600`) and `~/.memvault/memvault.db`, then opens the dashboard at **`http://127.0.0.1:3131/app`**.
+
+> Lost your Owner Token? Run `agent-memvault token`.
+
+### 2. Unlock the dashboard & (optionally) create scoped keys
+Sign in with the Owner Token printed in your terminal. For least-privilege access, open **Access → New key** to mint a separate `amk_` key per AI tool (or use your local Owner Token directly to get started fast).
+
+### 3. Connect all detected AI tools in one line
+Open a **second terminal** while MemVault is running:
+```bash
+agent-memvault connect all
+```
+No manual JSON or TOML file editing — MemVault runs each tool's native CLI or safely merges into its config without overwriting existing MCP servers.
+
+### 4. Verify your connection
+Restart any open AI tool and ask:
+> *"Call `whoami` and `get_context` for this project."*
+
+---
+
+## Tool-by-Tool Integration Quickstarts
+
+In every native command below:
+- Replace `YOUR_URL` with `http://127.0.0.1:3131/mcp` (local) or `https://YOUR-WORKER.workers.dev/mcp` (Cloudflare Workers).
+- Replace `YOUR_TOKEN` with your Owner Token or a scoped `amk_` key.
+- Run **`agent-memvault configure all`** anytime to print every command **pre-filled with your real local token**.
+
+> **Remote URL or scoped key with auto-connect:**
+> ```bash
+> agent-memvault connect <client> --url https://YOUR-WORKER.workers.dev/mcp --token amk_YOUR_KEY
+> ```
+
+### Claude Code
+```bash
+# Recommended (auto-connect)
+agent-memvault connect claude
+
+# Native CLI
+claude mcp add --transport http memvault YOUR_URL --header "Authorization: Bearer YOUR_TOKEN"
+
+# Verify
+claude mcp list
+```
+
+### Antigravity CLI (`agy`) & App/IDE
+```bash
+# Recommended (auto-connect; falls back to ~/.gemini/config/mcp_config.json)
+agent-memvault connect agy
+
+# Native CLI (important: flags MUST come BEFORE `memvault`)
+agy mcp add --type http --header "Authorization: Bearer YOUR_TOKEN" memvault YOUR_URL
+
+# Verify
+agy mcp list
+```
+
+### OpenCode
+```bash
+# Recommended (auto-connect; safely merges ~/.config/opencode/opencode.json)
+agent-memvault connect opencode
+
+# Native CLI
+opencode mcp add memvault --url YOUR_URL --header "Authorization: Bearer YOUR_TOKEN"
+
+# Verify
+opencode mcp list
+```
+
+### OpenAI Codex CLI & App
+```bash
+# Recommended (auto-connect; writes ~/.codex/config.toml directly — no env var needed)
+agent-memvault connect codex
+
+# Native CLI (export MEMVAULT_TOKEN first)
+export MEMVAULT_TOKEN="YOUR_TOKEN"
+codex mcp add memvault --url YOUR_URL --bearer-token-env-var MEMVAULT_TOKEN
+
+# Verify
+codex mcp list
+```
+*(Windows PowerShell: `$env:MEMVAULT_TOKEN="YOUR_TOKEN"`)*
+
+### Gemini CLI
+```bash
+# Recommended (auto-connect)
+agent-memvault connect gemini
+
+# Native CLI
+gemini mcp add --transport http memvault YOUR_URL --header "Authorization: Bearer YOUR_TOKEN"
+
+# Verify
+gemini mcp list
+```
+
+### VS Code (GitHub Copilot)
+```bash
+# Recommended (auto-connect)
+agent-memvault connect vscode
+
+# Native CLI (bash/zsh)
+code --add-mcp '{"name":"memvault","type":"http","url":"YOUR_URL","headers":{"Authorization":"Bearer YOUR_TOKEN"}}'
+
+# Verify: Command Palette -> "MCP: List Servers"
+```
+
+### Cursor IDE
+```bash
+# Auto-connect (safely merges ~/.cursor/mcp.json)
+agent-memvault connect cursor
+
+# Or print a one-click cursor:// install deeplink
+agent-memvault configure cursor
+
+# Verify: Cursor Settings -> MCP
+```
+
+### Windsurf IDE
+```bash
+# Auto-connect (safely merges ~/.codeium/windsurf/mcp_config.json)
+agent-memvault connect windsurf
+
+# Verify: Windsurf -> Settings -> Cascade -> MCP Servers
+```
+
+### Claude Desktop (stdio bridge)
+Claude Desktop uses stdio transport locally, so MemVault provides a built-in `stdio` bridge:
+```bash
+# Auto-connect (detects Windows, macOS, and Linux config paths automatically)
+agent-memvault connect claude-desktop
+
+# Verify: Restart Claude Desktop -> Settings -> Developer -> MCP
+```
+
+### Cloud Web Apps: Claude.ai, ChatGPT & Lovable
+Cloud web apps require a public **HTTPS** endpoint — they cannot reach `127.0.0.1:3131`.
+
+1. Deploy MemVault to your own free Cloudflare Workers account (see [Cloudflare deployment](#deploy-to-your-own-free-cloudflare-account)).
+2. Add a new remote MCP connector using URL: **`https://YOUR-WORKER.workers.dev/mcp`**.
+3. Select **OAuth** authentication (MemVault handles **OAuth 2.1 + PKCE + Dynamic Client Registration** automatically).
+4. Approve the sign-in request inside your dashboard or Telegram — no token pasting required.
+
+---
+
+## Optional: Telegram Approvals (Telegram Guard)
+
+Open **Access → Telegram bot approvals** inside `/app`:
+
+1. **Shared Bot Relay (easiest):**
+   - Message `/id` to [@TheMemVault_bot](https://t.me/TheMemVault_bot) in Telegram.
+   - Paste your numeric **Chat ID** and relay URL `https://memvault-telegram-relay.denver-bim.workers.dev`.
+   - Click **Save** → **Send test**.
+   *(Memory text is forwarded in transit only and never stored on the relay; ephemeral button decisions expire in 15 minutes.)*
+2. **Your Own Private `@BotFather` Bot (zero relay):**
+   - Create a bot via `@BotFather` (`/newbot`).
+   - **On localhost:** Paste the token into the dashboard — MemVault uses long polling automatically (no webhook or tunnel needed).
+   - **On Cloudflare Workers:** Run `npx wrangler secret put TELEGRAM_BOT_TOKEN`, then click **Register webhook**.
+
+Maintainers who want to host their own shared relay: see [telegram-relay/README.md](telegram-relay/README.md).
+
+---
+
+## Deploy to Your Own Free Cloudflare Account
+
+Ideal for 24/7 uptime, **Claude.ai / ChatGPT / Lovable**, and optional semantic search & daily R2 backups:
 
 ```bash
 cp wrangler.toml.example wrangler.toml
 npx wrangler login
 npx wrangler d1 create agent-memvault-db
-# Paste database_id into wrangler.toml
+# Paste the returned database_id into wrangler.toml
+
 npm run build
 npx wrangler d1 migrations apply agent-memvault-db --remote
 npx wrangler secret put MEMORY_TOKEN
 npx wrangler deploy
 ```
 
-Or run the guided helper:
-
+Or launch the guided CLI helper:
 ```bash
 agent-memvault deploy
 ```
 
-*(Optional bindings in `wrangler.toml.example`: Workers AI + Vectorize for semantic search, R2 for daily automated backups.)*
+*(Optional bindings in `wrangler.toml.example`: `[ai]` + `[[vectorize]]` for semantic search, `[[r2_buckets]]` for daily `03:00 UTC` backups, and Cloudflare Access vars for the dashboard API.)*
 
 ---
 
-## Docker
+## Run with Docker
 
 ```bash
 MEMORY_TOKEN=your-strong-random-token-here docker compose up -d
 ```
 
-Data persists in `/data/memvault.db` via the `memvault_data` volume.
+- Persists SQLite data at `/data/memvault.db` in the `memvault_data` volume.
+- Built-in health check polls `GET /health`.
+- Behind a reverse proxy or HTTPS domain? Set `PUBLIC_URL=https://memvault.yourdomain.com`.
 
 ---
 
-## Development
+## CLI Reference
 
+| Command | Description |
+| --- | --- |
+| `agent-memvault` *(or `start`)* | Start the local server, dashboard, and Telegram poller (`--port`, `--host`, `--db`, `--relay`, `--no-open`). |
+| `agent-memvault connect <client>` | Auto-connect `claude`, `agy`, `opencode`, `codex`, `gemini`, `vscode`, `cursor`, `windsurf`, `claude-desktop`, or `all`. |
+| `agent-memvault configure <client>` | Print the pre-filled native one-line command without modifying anything (add `--apply` to execute). |
+| `agent-memvault stdio --url U --token T` | Bridge stdio-only MCP clients to an HTTP MemVault endpoint. |
+| `agent-memvault deploy` | Guided deployment walkthrough for your own free Cloudflare account. |
+| `agent-memvault export --out file.json` | Export your local SQLite vault to a portable JSON file. |
+| `agent-memvault token` | Print your local Owner Token and `~/.memvault/config.json` path. |
+
+---
+
+## Best Practices
+
+1. **Always start and end with the loop:** Call `get_context(project="<repo-name>")` at the start of every session and `save_session` before wrapping up or switching tools.
+2. **Store signal, not noise:** Save durable *decisions (and why)*, constraints, gotchas, dead ends, and preferences. Never store raw logs, copied source files, or anything easily derived from the repo.
+3. **Never keep secrets in notes:** Reference environment variable names (e.g., `"Stripe key lives in .env as STRIPE_SECRET_KEY"`). MemVault's secret guard blocks raw keys automatically.
+4. **Use scoped `amk_` keys instead of your Owner Token:** Assign `read` for exploratory agents, `propose` for new/untrusted agents so writes wait in **Review**, and `write` only where needed.
+5. **Keep context lean:** Set a smaller default pack (`minimal` or `coding`) per key and use `expires_in_days` on temporary TODOs so old notes don't crowd new sessions.
+6. **Prevent race conditions:** When multiple agents edit the same note, pass `expected_version` to `update_memory`.
+7. **Prune & merge periodically:** Check **Review** for flagged items, merge duplicates with `merge_memories`, and resolve stale (>90 day) notes surfaced by `memory_stats`.
+8. **Back up regularly:** Run `agent-memvault export --out backup.json` or enable optional R2 daily backups on Cloudflare.
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause & Fix |
+| --- | --- |
+| **`node:sqlite` / version error on startup** | MemVault requires Node.js `>= 22.5.0`. Check `node -v` and upgrade Node. |
+| **`agent-memvault` cannot connect / port 3131 in use** | Start with another port: `agent-memvault --port 3132` and pass `--url http://127.0.0.1:3132/mcp` to `connect`. |
+| **`agy mcp add` fails with flag/argument error** | Antigravity CLI requires flags **before** the server name: `agy mcp add --type http --header "Authorization: Bearer YOUR_TOKEN" memvault YOUR_URL`. |
+| **Codex reports missing bearer token** | `codex mcp add` reads `MEMVAULT_TOKEN` from your shell. Export it first, or run `agent-memvault connect codex` to write `~/.codex/config.toml` directly. |
+| **Claude Desktop doesn't show MemVault tools** | Fully quit and restart Claude Desktop after running `agent-memvault connect claude-desktop`. Ensure the local MemVault server is running and `npx` is on your `PATH`. |
+| **`401 unauthorized` from MCP client** | Verify your token with `agent-memvault token`, check that the key wasn't revoked in **Access**, and ensure the header format is exactly `Authorization: Bearer <token>`. |
+| **Agent says a project is "unknown"** | Check `whoami` and `list_projects`. Scoped keys only see explicitly granted projects; add an alias or grant access in **Access**. |
+| **`Not saved: this looks like ...` error** | The secret guard blocked a key/token/password pattern. Replace the literal value with a reference (e.g., `.env` variable name) and retry. |
+| **Telegram test message doesn't arrive** | Confirm you sent `/id` to [@TheMemVault_bot](https://t.me/TheMemVault_bot) first (Telegram bots cannot DM users who haven't messaged them) and double-check your numeric Chat ID. |
+| **Claude.ai / ChatGPT can't reach `127.0.0.1:3131`** | Cloud web apps need public HTTPS. Deploy to Cloudflare Workers Free (above) and connect via OAuth. |
+
+---
+
+## Contributing
+
+Contributions, bug reports, docs improvements, and new AI-tool connectors are very welcome!
+
+### Local Development
 ```bash
+git clone https://github.com/Asjad-Raza-0/MemVault.git
+cd MemVault
 npm install
-npm run build   # Builds dist/worker.js, dist/node.js, dist/relay.js
-npm test        # Runs end-to-end tests against real node:sqlite + relay mocks
+npm run build   # Bundles dist/worker.js, dist/node.js, dist/relay.js via esbuild
+npm test        # Runs end-to-end tests against real node:sqlite, OAuth & relay mocks
 ```
+
+### Repository Layout
+```text
+bin/agent-memvault.js   CLI entrypoint (start, connect, configure, stdio, export, deploy)
+src/entries/            Runtime entrypoints (Node.js/Docker & Cloudflare Worker)
+src/mcp/                MCP protocol handler & all 27 tools
+src/core/               Auth, RBAC permissions, search, vectors, audit
+src/db/                 node:sqlite D1 adapter & migration runner
+src/oauth/              OAuth 2.1 + PKCE + Dynamic Client Registration
+src/telegram/           Bot notifications, long polling & shared relay client
+src/ui/dashboard.js     Embedded Archive Slate web dashboard (/app)
+migrations/             SQLite / D1 schema migrations
+telegram-relay/         Optional shared Telegram bot relay worker
+website/                Cloudflare Pages landing site & docs
+test/                   End-to-end tests (node:test)
+docs/                   GUIDE.md & README media assets
+```
+
+### Pull Request Checklist
+- Keep changes focused, minimal, and free of extra runtime dependencies where built-ins suffice.
+- Never commit secrets, `wrangler.toml`, `.env`, `.dev.vars`, or `*.db` files.
+- Run `npm run build` and `npm test` and confirm all tests pass.
+- Update `README.md` or `docs/GUIDE.md` if you change CLI flags, supported clients, or MCP tools.
+- Open an issue first for large architectural changes so we can align on design.
 
 ---
 
 ## License
 
-[MIT](LICENSE)
+Released under the [MIT License](LICENSE). Built with care for open-source AI workflows.
