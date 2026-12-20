@@ -544,7 +544,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
 
   const S = {
     me: null, projects: [], entries: [], links: [], keys: [], sessions: [],
-    pend: { entries: [], sessions: [], approvals: [] }, packs: [], tg: null, stats: null, backups: [],
+    pend: { entries: [], sessions: [], approvals: [] }, packs: [], tg: null, stats: null, backups: [], localBackups: [], localBackupDir: '',
     tab: 'overview', memSub: 'notes', sysSub: 'health', connTab: 'claude-code',
     q: '', fProj: '', fKind: '', fStatus: 'active', fSort: 'updated', projQ: '',
     selIds: new Set(), sel: null, linking: null, prev: '',
@@ -766,6 +766,12 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     } else {
       S.backups = [];
     }
+    if (st && st.services && st.services.local_backups) {
+      try { const lb = await api('GET', '/api/local-backups'); S.localBackups = lb.backups || []; S.localBackupDir = lb.dir || ''; } catch (e) { S.localBackups = []; S.localBackupDir = ''; }
+    } else {
+      S.localBackups = [];
+      S.localBackupDir = '';
+    }
   }
 
   async function boot() {
@@ -776,6 +782,15 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       S.loadErr = '';
       renderChrome();
       renderView();
+      api('GET', '/api/update').then(u => {
+        if (u && S.me) {
+          const changed = S.me.update_available !== u.update_available || S.me.latest_version !== u.latest_version;
+          S.me.latest_version = u.latest_version;
+          S.me.update_available = u.update_available;
+          S.me.update_command = u.update_command;
+          if (changed && S.tab === 'overview') vOverview();
+        }
+      }).catch(() => {});
     } catch (e) {
       if (e.auth) {
         const had = !!getToken();
@@ -805,6 +820,15 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     } else {
       renderChrome();
       renderView();
+      api('GET', '/api/update').then(u => {
+        if (u && S.me) {
+          const changed = S.me.update_available !== u.update_available || S.me.latest_version !== u.latest_version;
+          S.me.latest_version = u.latest_version;
+          S.me.update_available = u.update_available;
+          S.me.update_command = u.update_command;
+          if (changed && S.tab === 'overview') vOverview();
+        }
+      }).catch(() => {});
     }
   }
 
@@ -959,6 +983,21 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       toast('Backup downloaded');
     } catch (e) { toast(e.message, true); }
   }
+  async function downloadLocalBackup(name) {
+    try {
+      const hd = { 'x-requested-with': 'memvault-ui' };
+      const t = getToken();
+      if (t) hd.authorization = 'Bearer ' + t;
+      const r = await fetch('/api/local-backups/download?name=' + encodeURIComponent(name), { headers: hd });
+      if (!r.ok) throw new Error('Download failed (HTTP ' + r.status + ')');
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = h('a', { href: url, download: name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('Backup downloaded');
+    } catch (e) { toast(e.message, true); }
+  }
 
   /* ==================== OVERVIEW ==================== */
   function vOverview() {
@@ -1011,7 +1050,23 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       ...S.projects
     ].filter(p => !projFilter || (p.name + ' ' + p.slug + ' ' + (p.goal || '')).toLowerCase().includes(projFilter));
 
+    const updateBanner = (S.me && S.me.update_available && S.me.latest_version) ? h('div', {
+      class: 'panel',
+      style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', marginBottom: '16px', borderColor: 'var(--accent)' }
+    },
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
+        h('span', { class: 'dot', style: { background: 'var(--accent)', width: '8px', height: '8px' } }),
+        h('b', 0, 'Update available: v' + S.me.latest_version),
+        h('span', { class: 'sm muted' }, 'You are running v' + (S.me.version || '') + '. Run '),
+        h('code', { class: 'mono xs' }, S.me.update_command || 'agent-memvault update')
+      ),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'compact primary', onclick: () => copy(S.me.update_command || 'agent-memvault update', 'Update command copied') }, 'Copy command')
+      )
+    ) : null;
+
     main.replaceChildren(h('div', { class: 'page' },
+      updateBanner,
       h('div', { class: 'metrics' },
         h('button', { type: 'button', class: 'metric', onclick: () => goTab('memories', { memSub: 'notes', fProj: '', fStatus: 'active' }) },
           h('div', { class: 'metric-label' }, 'Active memories'),
@@ -2041,7 +2096,8 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
         makeSwitch(st.tg_notify_global !== '0', 'Alert on global writes', 'Notify when any global memory is added or updated.', v => saveTg({ tg_notify_global: v })),
         makeSwitch(st.tg_notify_keys !== '0', 'Alert on new API keys', 'Notify with a one-tap Revoke button when a key is created.', v => saveTg({ tg_notify_keys: v })),
         makeSwitch(st.tg_notify_deletes !== '0', 'Alert on deletes and archives', 'Notify when memories or sessions are removed.', v => saveTg({ tg_notify_deletes: v })),
-        makeSwitch(st.tg_notify_lifecycle !== '0', 'Alert on server start / stop', 'Notify when the local MemVault server starts or shuts down.', v => saveTg({ tg_notify_lifecycle: v }))
+        makeSwitch(st.tg_notify_lifecycle !== '0', 'Alert on server start / stop', 'Notify when the local MemVault server starts or shuts down.', v => saveTg({ tg_notify_lifecycle: v })),
+        makeSwitch(st.tg_notify_updates !== '0', 'Alert on new npm releases', 'Direct-bot users get notified once when a newer agent-memvault version ships (shared relay notifies automatically).', v => saveTg({ tg_notify_updates: v }))
       )
     ));
   }
@@ -2278,7 +2334,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       h('div', { class: 'health-strip' },
         svcTile('Database', !!svc.db, svc.db ? 'SQLite / D1 healthy' : 'Unavailable'),
         svcTile('Semantic search', !!svc.vectorize, svc.vectorize ? 'Workers AI + Vectorize' : 'Keyword FTS5 only'),
-        svcTile('R2 backups', !!svc.r2_backups, svc.r2_backups ? S.backups.length + ' snapshots saved' : 'Not configured'),
+        svcTile('Backups', !!(svc.r2_backups || svc.local_backups), svc.r2_backups ? S.backups.length + ' R2 snapshots' : (svc.local_backups ? (S.localBackups ? S.localBackups.length : 0) + ' local snapshots' : 'Not configured')),
         svcTile('Telegram guard', !!(svc.telegram_configured && svc.telegram_chat_set && svc.telegram_enabled), svc.telegram_configured ? (svc.telegram_chat_set ? (svc.telegram_enabled ? 'Active' : 'Paused') : 'Chat ID missing') : 'Not configured')
       ),
       h('div', { class: 'cols-2' },
@@ -2288,7 +2344,8 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
             h('div', { class: 'actions' },
               h('button', { type: 'button', class: 'compact', onclick: downloadExport }, icon('download'), 'Export JSON'),
               h('button', { type: 'button', class: 'compact', onclick: () => fileInput.click() }, icon('upload'), 'Import JSON'),
-              svc.r2_backups ? h('button', { type: 'button', class: 'primary compact', onclick: () => act(async () => { const r = await api('POST', '/api/backups'); toast('Saved backup ' + r.key.split('/').pop()); }) }, 'Run backup') : null
+              svc.r2_backups ? h('button', { type: 'button', class: 'primary compact', onclick: () => act(async () => { const r = await api('POST', '/api/backups'); toast('Saved backup ' + r.key.split('/').pop()); }) }, 'Run R2 backup') : null,
+              svc.local_backups ? h('button', { type: 'button', class: 'primary compact', onclick: () => act(async () => { const r = await api('POST', '/api/local-backups'); toast('Saved local backup ' + r.name); }) }, 'Run backup') : null
             )
           ),
           fileInput,
@@ -2302,7 +2359,17 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
                   h('td', { style: { textAlign: 'right' } }, h('button', { type: 'button', class: 'compact ghost', onclick: () => downloadR2Backup(b.key) }, 'Download'))
                 )))
               ))
-            : h('p', { class: 'sm muted', style: { margin: 0 } }, svc.r2_backups ? 'No R2 snapshots yet. Click "Run backup" or wait for the daily 03:00 UTC schedule.' : 'Configure the BACKUP_BUCKET R2 binding for automated daily snapshots. You can still export and import JSON anytime.')
+            : (S.localBackups && S.localBackups.length
+              ? h('div', { class: 'table-wrap' }, h('table', 0,
+                  h('thead', 0, h('tr', 0, ['Local snapshot','Size','Created',''].map(x => h('th', 0, x)))),
+                  h('tbody', 0, S.localBackups.slice(0, 12).map(b => h('tr', 0,
+                    h('td', { class: 'mono xs' }, b.name),
+                    h('td', { class: 'num xs muted' }, fmtBytes(b.size)),
+                    h('td', { class: 'num xs subtle' }, ago(b.created_at)),
+                    h('td', { style: { textAlign: 'right' } }, h('button', { type: 'button', class: 'compact ghost', onclick: () => downloadLocalBackup(b.name) }, 'Download'))
+                  )))
+                ))
+              : h('p', { class: 'sm muted', style: { margin: 0 } }, svc.r2_backups ? 'No R2 snapshots yet. Click "Run R2 backup" or wait for the daily 03:00 UTC schedule.' : (svc.local_backups ? 'No local snapshots yet. Click "Run backup" (auto-runs daily, keeps newest 14 in ' + (S.localBackupDir || '~/.memvault/backups') + ').' : 'Configure the BACKUP_BUCKET R2 binding for automated daily snapshots. You can still export and import JSON anytime.')))
         ),
         h('section', { class: 'panel' },
           h('div', { class: 'panel-head' },

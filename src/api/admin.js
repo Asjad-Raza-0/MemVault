@@ -14,6 +14,7 @@ import {
   getContext, mergeMemories, upsertProject, redactMemory, updateSession, importMemoryBundle
 } from "../mcp/tools.js";
 import { sha256 } from "../core/auth.js";
+import { checkForUpdate, getCachedUpdateInfo } from "../core/updates.js";
 import {
   getTgConfig, setSetting, tgCall, tgSend, tgNotifyKeyCreated,
   resolveApprovalRequest, applyPendingDecision, telegramWebhookSecret
@@ -224,7 +225,28 @@ async function runR2Backup(env, db) {
 }
 async function adminData(request, env, seg, method, ctx, exec) {
   const db = env.DB, res = seg[1];
-  if (res === "me" && method === "GET") return apiJson({ via: ctx.via || "token", email: ctx.email || "", origin: new URL(request.url).origin, version: SERVER.version, name: SERVER.title });
+  if (res === "me" && method === "GET") {
+    const upd = await getCachedUpdateInfo(db, SERVER.version);
+    return apiJson({
+      via: ctx.via || "token",
+      email: ctx.email || "",
+      origin: new URL(request.url).origin,
+      version: SERVER.version,
+      name: SERVER.title,
+      local_backups: !!(env && env.LOCAL_BACKUPS),
+      latest_version: upd.latest_version,
+      update_available: upd.update_available,
+      update_command: upd.update_command,
+      npm_command: upd.npm_command
+    });
+  }
+
+  if (res === "update" && method === "GET") {
+    const u = new URL(request.url);
+    const force = u.searchParams.get("force") === "1" || u.searchParams.get("force") === "true";
+    const info = await checkForUpdate(db, SERVER.version, { force, offline: u.searchParams.get("offline") === "1" });
+    return apiJson(info);
+  }
 
   if (res === "stats" && method === "GET") {
     let dbOk = false;
@@ -310,7 +332,8 @@ async function adminData(request, env, seg, method, ctx, exec) {
         db: dbOk,
         vectorize: !!(env && env.VEC && env.AI),
         r2_backups: !!(env && env.BACKUP_BUCKET),
-        telegram_configured: !!tgCfg.token,
+        local_backups: !!(env && env.LOCAL_BACKUPS),
+        telegram_configured: !!(tgCfg.token || tgCfg.mode === "relay"),
         telegram_chat_set: !!tgCfg.chatId,
         telegram_enabled: tgCfg.settings.tg_enabled !== "0"
       },
@@ -511,7 +534,7 @@ async function adminData(request, env, seg, method, ctx, exec) {
     }
     if (seg.length === 2 && method === "POST") {
       const b = await readJsonBody(request);
-      const boolKeys = ["tg_enabled", "tg_gate_oauth", "tg_gate_destructive", "tg_notify_propose", "tg_notify_oauth", "tg_notify_global", "tg_notify_keys", "tg_notify_deletes", "tg_notify_lifecycle", "policy_global_propose", "policy_pii_propose"];
+      const boolKeys = ["tg_enabled", "tg_gate_oauth", "tg_gate_destructive", "tg_notify_propose", "tg_notify_oauth", "tg_notify_global", "tg_notify_keys", "tg_notify_deletes", "tg_notify_lifecycle", "tg_notify_updates", "policy_global_propose", "policy_pii_propose"];
       for (const k of boolKeys) {
         if (b[k] !== undefined) await setSetting(db, k, b[k] ? "1" : "0");
       }
@@ -627,6 +650,33 @@ async function adminData(request, env, seg, method, ctx, exec) {
       if (!obj) return apiJson({ error: "not_found" }, 404);
       const name = key.split("/").pop() || "memvault-backup.json";
       return new Response(await obj.text(), { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "content-disposition": 'attachment; filename="' + name.replace(/[^A-Za-z0-9._-]/g, "_") + '"' } });
+    }
+    return apiJson({ error: "method_not_allowed" }, 405);
+  }
+
+  if (res === "local-backups") {
+    if (!env || !env.LOCAL_BACKUPS) throw new UserError("Local backups are only available in local SQLite mode.");
+    if (seg.length === 2 && method === "GET") {
+      return apiJson({ backups: env.LOCAL_BACKUPS.list(), dir: env.LOCAL_BACKUPS.dir });
+    }
+    if (seg.length === 2 && method === "POST") {
+      const saved = await env.LOCAL_BACKUPS.save(db);
+      await adminAudit(db, "local_backup", saved.name, saved.entries + " entries");
+      return apiJson(Object.assign({ ok: true }, saved), 201);
+    }
+    if (seg.length === 3 && seg[2] === "download" && method === "GET") {
+      const u = new URL(request.url);
+      const name = String(u.searchParams.get("name") || "");
+      const raw = env.LOCAL_BACKUPS.read(name);
+      if (raw === null) return apiJson({ error: "not_found" }, 404);
+      return new Response(raw, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "content-disposition": 'attachment; filename="' + name.replace(/[^A-Za-z0-9._-]/g, "_") + '"'
+        }
+      });
     }
     return apiJson({ error: "method_not_allowed" }, 405);
   }

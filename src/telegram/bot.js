@@ -22,7 +22,7 @@ async function setSetting(db, k, v) {
 async function getTgConfig(db, env) {
   const settings = {
     tg_enabled: "1", tg_gate_oauth: "1", tg_gate_destructive: "1",
-    tg_notify_propose: "1", tg_notify_oauth: "1", tg_notify_global: "1", tg_notify_keys: "1", tg_notify_deletes: "1", tg_notify_lifecycle: "1",
+    tg_notify_propose: "1", tg_notify_oauth: "1", tg_notify_global: "1", tg_notify_keys: "1", tg_notify_deletes: "1", tg_notify_lifecycle: "1", tg_notify_updates: "1",
     policy_global_propose: "1", policy_pii_propose: "1", tg_chat_id: "", tg_relay_url: "", tg_bot_token: ""
   };
   try {
@@ -202,6 +202,24 @@ async function tgNotifyLifecycle(db, env, state, detail) {
       "<i>" + esc(nowIso()) + "</i>";
     await tgSend(cfg, { chat_id: cfg.chatId, text: msg, parse_mode: "HTML" });
   } catch (e) { console.error("tgNotifyLifecycle", String(e)); }
+}
+async function tgNotifyUpdateAvailable(db, env, updateInfo) {
+  try {
+    if (!updateInfo || !updateInfo.update_available || !updateInfo.latest_version) return false;
+    const cfg = await getTgConfig(db, env);
+    // In relay mode, the shared relay broadcasts new releases directly to all users (avoids duplicate pings).
+    if (!cfg.enabled || cfg.mode !== "direct" || cfg.settings.tg_notify_updates === "0") return false;
+    const last = await getSetting(db, "last_notified_npm_version");
+    if (last === updateInfo.latest_version) return false;
+    const msg = "🚀 <b>MemVault Update Available: v" + esc(updateInfo.latest_version) + "</b>\n" +
+      "You are running: <code>v" + esc(updateInfo.current_version) + "</code>\n\n" +
+      "Update now: <code>agent-memvault update</code>\n" +
+      "(or <code>npm install -g agent-memvault@latest</code>)\n" +
+      "Restart service: <code>agent-memvault service restart</code>";
+    await tgSend(cfg, { chat_id: cfg.chatId, text: msg, parse_mode: "HTML" });
+    await setSetting(db, "last_notified_npm_version", updateInfo.latest_version);
+    return true;
+  } catch (e) { console.error("tgNotifyUpdateAvailable", String(e)); return false; }
 }
 function formatUptime(startedIso) {
   const start = Date.parse(startedIso || "");
@@ -562,7 +580,7 @@ export {
   sleep, getSetting, setSetting, getTgConfig, telegramWebhookSecret, tgCall, tgSend,
   pollSingleRelayDecision, pollAllRelayDecisions, applyCallbackData, handleTelegramUpdate,
   shouldGateDestructive, tgNotifyPending, tgNotifyOAuthConnect, tgNotifyGlobalWrite,
-  tgNotifyKeyCreated, tgNotifyDelete, tgNotifyLifecycle, formatUptime, createApprovalRequest, requestAndWaitTelegram,
+  tgNotifyKeyCreated, tgNotifyDelete, tgNotifyLifecycle, tgNotifyUpdateAvailable, formatUptime, createApprovalRequest, requestAndWaitTelegram,
   maybeEscalateAccess, resolveApprovalRequest, applyPendingDecision,
   telegramWebhookRoute, dbOrNull
 };

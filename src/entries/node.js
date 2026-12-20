@@ -1,13 +1,17 @@
 // Node.js HTTP entrypoint for local-first (`agent-memvault start`) and Docker deployments.
 // Uses built-in `node:sqlite` (zero native addons) and supports Telegram Long Polling + Shared Bot Relay.
 import http from "node:http";
-import { resolve, dirname } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { resolve, dirname, join, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openSqliteD1 } from "../db/sqlite.js";
 import { runMigrations } from "../db/migrate.js";
 import { route } from "../router.js";
+import { SERVER } from "../config.js";
+import { buildExportPayload } from "../api/admin.js";
+import { checkForUpdate } from "../core/updates.js";
 import { startTelegramLoop } from "../telegram/polling.js";
-import { tgNotifyLifecycle } from "../telegram/bot.js";
+import { tgNotifyLifecycle, tgNotifyUpdateAvailable } from "../telegram/bot.js";
 import { nowIso, ph, bindAll } from "../utils.js";
 import { json, rpcError } from "../utils.js";
 
@@ -57,7 +61,58 @@ async function sendWebResponse(webRes, res) {
   res.end(Buffer.from(ab));
 }
 
-async function runMaintenance(db) {
+function isSafeBackupName(name) {
+  return typeof name === "string" && /^memvault-[A-Za-z0-9._-]+\.json$/.test(name) && basename(name) === name && !name.includes("..");
+}
+
+function createLocalBackupStore(backupDir, maxKeep = 14) {
+  return {
+    dir: backupDir,
+    list() {
+      try {
+        if (!existsSync(backupDir)) return [];
+        return readdirSync(backupDir)
+          .filter((f) => isSafeBackupName(f))
+          .map((f) => {
+            const st = statSync(join(backupDir, f));
+            return { name: f, size: st.size, created_at: st.mtime.toISOString() };
+          })
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+          .slice(0, 50);
+      } catch {
+        return [];
+      }
+    },
+    async save(db) {
+      mkdirSync(backupDir, { recursive: true });
+      const payload = await buildExportPayload(db);
+      const ts = nowIso();
+      const name = `memvault-${ts.replace(/[:.]/g, "-")}.json`;
+      const full = join(backupDir, name);
+      writeFileSync(full, JSON.stringify(payload, null, 2), "utf8");
+      const size = statSync(full).size;
+      // Prune oldest backups beyond maxKeep
+      try {
+        const files = readdirSync(backupDir)
+          .filter((f) => isSafeBackupName(f))
+          .map((f) => ({ f, t: statSync(join(backupDir, f)).mtimeMs }))
+          .sort((a, b) => b.t - a.t);
+        for (const old of files.slice(maxKeep)) {
+          try { unlinkSync(join(backupDir, old.f)); } catch { /* ignore */ }
+        }
+      } catch { /* ignore */ }
+      return { name, path: full, size, entries: payload.entries.length, projects: payload.projects.length, created_at: ts };
+    },
+    read(name) {
+      if (!isSafeBackupName(name)) return null;
+      const full = join(backupDir, name);
+      if (!existsSync(full)) return null;
+      return readFileSync(full, "utf8");
+    }
+  };
+}
+
+async function runMaintenance(db, env, opts = {}) {
   const ts = nowIso();
   try {
     const exp = (await db.prepare("SELECT id FROM entries WHERE status='active' AND expires_at IS NOT NULL AND expires_at<=? LIMIT 200").bind(ts).all()).results || [];
@@ -68,6 +123,19 @@ async function runMaintenance(db) {
     await db.prepare("DELETE FROM rate_limits WHERE reset_at<?").bind(ts).run();
     await db.prepare("DELETE FROM oauth_tokens WHERE expires_at<?").bind(new Date(Date.now() - 7 * 86400000).toISOString()).run();
     await db.prepare("DELETE FROM oauth_codes WHERE expires_at<?").bind(new Date(Date.now() - 86400000).toISOString()).run();
+    if (env && env.LOCAL_BACKUPS && opts.enableAutoBackup !== false) {
+      const existing = env.LOCAL_BACKUPS.list();
+      const lastMs = existing.length ? Date.parse(existing[0].created_at) : 0;
+      if (!lastMs || Date.now() - lastMs > 20 * 3600 * 1000) {
+        await env.LOCAL_BACKUPS.save(db);
+      }
+    }
+    if (opts.enableUpdateCheck !== false && !process.env.CI) {
+      const info = await checkForUpdate(db, SERVER.version);
+      if (info.update_available && opts.enableTelegram !== false) {
+        await tgNotifyUpdateAvailable(db, env, info);
+      }
+    }
   } catch (e) {
     console.error("maintenance error", String(e));
   }
@@ -90,6 +158,9 @@ export async function startNodeServer(opts = {}) {
   const db = openSqliteD1(dbPath);
   const applied = await runMigrations(db, migrationsDir);
 
+  const backupDir = opts.backupDir || (dbPath !== ":memory:" ? join(dirname(dbPath), "backups") : "");
+  const localBackups = opts.enableLocalBackup !== false && backupDir ? createLocalBackupStore(backupDir) : null;
+
   const env = {
     DB: db,
     MEMORY_TOKEN: memoryToken,
@@ -100,7 +171,8 @@ export async function startNodeServer(opts = {}) {
     OAUTH_REDIRECT_ALLOW: opts.oauthRedirectAllow || process.env.OAUTH_REDIRECT_ALLOW || "",
     MEMVAULT_TOOLS: toolsProfile,
     STARTED_AT: nowIso(),
-    LOCAL_MODE: opts.localMode === false ? "0" : "1"
+    LOCAL_MODE: opts.localMode === false ? "0" : "1",
+    LOCAL_BACKUPS: localBackups
   };
 
   const pendingBg = new Set();
@@ -113,7 +185,7 @@ export async function startNodeServer(opts = {}) {
   };
 
   const stopTelegram = opts.enableTelegram === false ? () => {} : startTelegramLoop(env);
-  const maintTimer = setInterval(() => runMaintenance(db), 6 * 3600 * 1000);
+  const maintTimer = setInterval(() => runMaintenance(db, env, opts), 6 * 3600 * 1000);
   if (maintTimer.unref) maintTimer.unref();
 
   const server = http.createServer(async (req, res) => {
@@ -138,6 +210,18 @@ export async function startNodeServer(opts = {}) {
   const url = publicUrl || `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${actualPort}`;
   if (opts.enableTelegram !== false) {
     exec.waitUntil(tgNotifyLifecycle(db, env, "started", `Listening at ${url} (tool profile: ${toolsProfile})`));
+  }
+  if (opts.enableUpdateCheck !== false && !process.env.CI) {
+    exec.waitUntil(
+      checkForUpdate(db, SERVER.version)
+        .then((info) => {
+          if (info.update_available) {
+            console.log(`  Update available: v${info.latest_version} (you have v${SERVER.version}) — run \`agent-memvault update\``);
+            if (opts.enableTelegram !== false) return tgNotifyUpdateAvailable(db, env, info);
+          }
+        })
+        .catch(() => {})
+    );
   }
 
   return {

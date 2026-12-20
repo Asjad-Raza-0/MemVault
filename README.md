@@ -292,10 +292,11 @@ Cloud web apps require a public **HTTPS** endpoint — they cannot reach `127.0.
 
 Open **Access → Telegram bot approvals** inside `/app`:
 
-1. **Shared Bot Relay (easiest):**
+- **Shared Bot Relay (easiest):**
    - Message `/id` to [@TheMemVault_bot](https://t.me/TheMemVault_bot) in Telegram.
    - Paste your numeric **Chat ID** and relay URL `https://memvault-telegram-relay.denver-bim.workers.dev`.
    - Click **Save** → **Send test**.
+   - Bonus commands: `/version` (latest npm release), `/mute` & `/unmute` (toggle release alerts), `/help`.
    *(Memory text is forwarded in transit only and never stored on the relay; ephemeral button decisions expire in 15 minutes.)*
 2. **Your Own Private `@BotFather` Bot (zero relay):**
    - Create a bot via `@BotFather` (`/newbot`).
@@ -349,6 +350,7 @@ MEMORY_TOKEN=your-strong-random-token-here docker compose up -d
 | --- | --- |
 | `agent-memvault` *(or `start`)* | Start the local server, dashboard, and Telegram poller (`--daemon`/`-d`, `--port`, `--host`, `--db`, `--relay`, `--tools core|full`, `--no-open`). |
 | `agent-memvault service <action>` | Manage background daemon & login auto-start (`install`, `uninstall`, `status`, `start`, `stop`, `restart`, `logs`). |
+| `agent-memvault update [--check]` | Check npm for a newer release, install globally, and restart the background daemon automatically. |
 | `agent-memvault doctor` | Run a 30-second self-check (health, DB, auto-start service, MCP, tools, resources, prompts, secret scanner, Telegram status; optional `--write-test`). |
 | `agent-memvault connect <client>` | Auto-connect `claude`, `agy`, `opencode`, `codex`, `gemini`, `vscode`, `cursor`, `windsurf`, `claude-desktop`, or `all` (add `--via-stdio` for auto-start on agent launch). |
 | `agent-memvault configure <client>` | Print the pre-filled native one-line command without modifying anything (add `--apply` to execute, `--via-stdio` for stdio auto-start). |
@@ -368,7 +370,7 @@ MEMORY_TOKEN=your-strong-random-token-here docker compose up -d
 5. **Keep context lean:** Set a smaller default pack (`minimal` or `coding`) per key and use `expires_in_days` on temporary TODOs so old notes don't crowd new sessions.
 6. **Prevent race conditions:** When multiple agents edit the same note, pass `expected_version` to `update_memory`.
 7. **Prune & merge periodically:** Check **Review** for flagged items, merge duplicates with `merge_memories`, and resolve stale (>90 day) notes surfaced by `memory_stats`.
-8. **Back up regularly:** Run `agent-memvault export --out backup.json` or enable optional R2 daily backups on Cloudflare.
+8. **Back up regularly:** Local SQLite mode auto-saves daily snapshots to `~/.memvault/backups` (newest 14 kept, trigger/download anytime in **System → Health & backups**). Or run `agent-memvault export --out backup.json`, or enable R2 daily backups on Cloudflare.
 
 ---
 

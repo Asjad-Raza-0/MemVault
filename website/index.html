@@ -51,11 +51,11 @@
         </div>
         <div class="cmd-body">
           <div class="cmd-line"><span class="cmd-prompt">$</span><span>npm install -g agent-memvault</span></div>
-          <div class="cmd-line"><span class="cmd-prompt">$</span><span>agent-memvault</span></div>
+          <div class="cmd-line"><span class="cmd-prompt">$</span><span>agent-memvault service install</span></div>
           <div class="cmd-out">&nbsp;</div>
           <div class="cmd-out">Dashboard: http://127.0.0.1:3131/app</div>
           <div class="cmd-out">MCP URL:   http://127.0.0.1:3131/mcp</div>
-          <div class="cmd-out">Database:  ~/.memvault/memvault.db</div>
+          <div class="cmd-out">40 tools · auto-start on login · v3.3</div>
         </div>
       </div>
     </div>
@@ -204,9 +204,9 @@ Next steps: Run idempotency tests before switching DNS.
       <div class="flow-split">
         <div>
           <h2>Approve sensitive actions from Telegram</h2>
-          <p>Turn on Telegram Guard to review proposed notes, new OAuth app connections, project creation, and permanent deletions right from your phone.</p>
+          <p>Turn on Telegram Guard to review proposed notes, new OAuth app connections, project creation, bulk &amp; permanent deletions, and live <code>/status</code> right from your phone — plus automatic alerts when a new <code>agent-memvault</code> release ships on npm (send <code>/mute</code> anytime to opt out).</p>
           <p>Two options are built in: send <code>/id</code> to <a href="https://t.me/TheMemVault_bot">@TheMemVault_bot</a> and paste the public relay URL (<code>https://memvault-telegram-relay.denver-bim.workers.dev</code>) with your numeric Chat ID, or add your own free <code>@BotFather</code> token for direct communication with zero relay.</p>
-          <p style="font-size:14px;">Honest privacy note: when you use a shared relay, notification text passes through that relay in transit and is never permanently stored. Only short-lived button decisions stay in cache for up to 15 minutes.</p>
+          <p style="font-size:14px;">Honest privacy note: when you use a shared relay, notification text passes through that relay in transit and is never stored. Only short-lived button decisions (15 min) and numeric chat IDs for release alerts stay in KV.</p>
           <div class="hero-actions">
             <a class="btn" href="docs.html#telegram">Telegram setup steps</a>
           </div>
@@ -234,8 +234,8 @@ Next steps: Run idempotency tests before switching DNS.
       </div>
       <div class="cols-3">
         <div class="surface-block">
-          <h3>Memories and versions</h3>
-          <p>Filter by project, kind, status, or stale notes older than 90 days. Edit inline with optimistic version locking, bulk archive, merge duplicates, or redact text across history.</p>
+          <h3>40 MCP tools, resources &amp; prompts</h3>
+          <p>Full curation lifecycle (<code>remember_batch</code>, <code>revert_memory</code>, <code>restore_memory</code>, <code>export_rules_md</code>, <code>get_related</code>, <code>check_duplicates</code>, <code>list_tags</code>) plus <code>--tools=core</code> for a lean 11-tool profile, MCP Resources, and <code>start_session</code> / <code>wrap_up</code> prompts.</p>
         </div>
         <div class="surface-block">
           <h3>Knowledge graph</h3>
@@ -274,8 +274,8 @@ Next steps: Run idempotency tests before switching DNS.
           <span>Remote connectors authenticate with Dynamic Client Registration, Client ID Metadata Documents, PKCE, and rotating refresh tokens.</span>
         </li>
         <li>
-          <strong>Clean JSON backups</strong>
-          <span>Export or import your full workspace anytime with <code>agent-memvault export</code> or the dashboard System tab.</span>
+          <strong>Automatic updates &amp; daily backups</strong>
+          <span>Get notified in the dashboard, CLI, and Telegram when a new npm release ships — update in one command with <code>agent-memvault update</code>. Local mode auto-saves daily JSON backups (keeps newest 14) with graph links and version history.</span>
         </li>
       </ul>
     </div>

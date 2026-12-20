@@ -3,7 +3,10 @@
 // Approve/Reject buttons using ONE shared @BotFather bot — just by pasting their Chat ID.
 //
 // Privacy: memory text is forwarded to Telegram in transit and NEVER persisted.
-// Only ephemeral button-decision tokens (TTL 15 min) are stored in RELAY_KV when bound.
+// Only ephemeral button-decision tokens (TTL 15 min) and numeric subscriber chat IDs
+// (for optional release update alerts; /mute opts out) are stored in RELAY_KV when bound.
+
+import { compareSemver, fetchLatestNpmVersion } from "../../src/core/updates.js";
 
 const CORS = {
   "access-control-allow-origin": "*",
@@ -54,9 +57,145 @@ async function tgCall(token, method, body) {
   return j.result;
 }
 
-// In-memory fallback for ephemeral button decisions if RELAY_KV is not bound (single-isolate dev/tests).
+// In-memory fallback for ephemeral button decisions and subscribers if RELAY_KV is not bound (dev/tests).
 const MEM_STORE = new Map();
+const MEM_SUBS = new Map();
+const MEM_UNSUB = new Set();
+const MEM_META = new Map();
 const DECISION_TTL_SEC = 900; // 15 min
+
+async function recordSubscriber(env, chatId) {
+  if (!isValidChatId(chatId)) return;
+  const key = "sub:" + chatId;
+  const now = new Date().toISOString();
+  try {
+    if (env.RELAY_KV) {
+      // Check first so repeated /api/send calls do not burn Cloudflare KV write quota.
+      const existing = await env.RELAY_KV.get(key);
+      if (existing) return;
+      await env.RELAY_KV.put(key, JSON.stringify({ added_at: now }));
+    } else if (!MEM_SUBS.has(chatId)) {
+      MEM_SUBS.set(chatId, { added_at: now });
+    }
+  } catch { /* best-effort */ }
+}
+
+async function isMuted(env, chatId) {
+  try {
+    if (env.RELAY_KV) return !!(await env.RELAY_KV.get("unsub:" + chatId));
+    return MEM_UNSUB.has(chatId);
+  } catch {
+    return false;
+  }
+}
+
+async function setMuted(env, chatId, mute) {
+  try {
+    if (env.RELAY_KV) {
+      if (mute) await env.RELAY_KV.put("unsub:" + chatId, "1");
+      else await env.RELAY_KV.delete("unsub:" + chatId);
+    } else {
+      if (mute) MEM_UNSUB.add(chatId);
+      else MEM_UNSUB.delete(chatId);
+    }
+  } catch { /* ignore */ }
+}
+
+async function deleteSubscriber(env, chatId) {
+  try {
+    if (env.RELAY_KV) await env.RELAY_KV.delete("sub:" + chatId);
+    else MEM_SUBS.delete(chatId);
+  } catch { /* ignore */ }
+}
+
+async function listSubscribers(env) {
+  const out = [];
+  if (env.RELAY_KV && typeof env.RELAY_KV.list === "function") {
+    let cursor;
+    do {
+      const page = await env.RELAY_KV.list({ prefix: "sub:", cursor, limit: 1000 });
+      for (const k of (page.keys || [])) {
+        const cid = String(k.name || "").slice(4);
+        if (isValidChatId(cid)) out.push(cid);
+      }
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor && out.length < 10000);
+    return out;
+  }
+  for (const cid of MEM_SUBS.keys()) out.push(cid);
+  return out;
+}
+
+async function readMeta(env, key) {
+  try {
+    if (env.RELAY_KV) return (await env.RELAY_KV.get("meta:" + key)) || "";
+    return MEM_META.get(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+async function writeMeta(env, key, val) {
+  try {
+    if (env.RELAY_KV) await env.RELAY_KV.put("meta:" + key, String(val || ""));
+    else MEM_META.set(key, String(val || ""));
+  } catch { /* ignore */ }
+}
+
+async function broadcastRelease(env, opts = {}) {
+  const previous = await readMeta(env, "last_broadcast_version");
+  let version = opts.version ? String(opts.version).trim().replace(/^v/i, "") : "";
+  if (!version) {
+    const latest = await fetchLatestNpmVersion("agent-memvault", 4000);
+    if (!latest || !latest.version) return { ok: false, reason: "npm_unreachable", previous };
+    version = latest.version;
+  }
+  if (!/^\d+\.\d+\.\d+/.test(version)) {
+    return { ok: false, reason: "invalid_version", version };
+  }
+  if (!opts.force && previous && compareSemver(version, previous) <= 0) {
+    return { ok: true, skipped: true, reason: "already_broadcast", version, previous };
+  }
+
+  const subs = await listSubscribers(env);
+  const notes = opts.notes ? "\n" + esc(String(opts.notes).trim().slice(0, 600)) + "\n" : "";
+  const msg =
+    `🚀 <b>MemVault v${esc(version)} Released!</b>\n` +
+    notes +
+    `\nUpdate now: <code>agent-memvault update</code>\n` +
+    `(or <code>npm install -g agent-memvault@latest</code>)\n` +
+    `Restart background daemon: <code>agent-memvault service restart</code>\n\n` +
+    `<i>Release notes: https://github.com/Asjad-Raza-0/MemVault/releases\nSend /mute anytime to stop release alerts.</i>`;
+
+  let sent = 0, skippedMuted = 0, failed = 0, pruned = 0;
+  for (let i = 0; i < subs.length; i++) {
+    const cid = subs[i];
+    if (await isMuted(env, cid)) { skippedMuted++; continue; }
+    if (opts.dryRun) { sent++; continue; }
+    try {
+      await tgCall(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+        chat_id: cid,
+        text: msg,
+        parse_mode: "HTML",
+        disable_web_page_preview: true
+      });
+      sent++;
+    } catch (e) {
+      const errMsg = String((e && e.message) || e);
+      if (/blocked|chat not found|user is deactivated|kicked/i.test(errMsg)) {
+        await deleteSubscriber(env, cid);
+        pruned++;
+      } else {
+        failed++;
+      }
+    }
+    if (subs.length > 25 && i > 0 && i % 25 === 0) {
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+  if (!opts.dryRun) await writeMeta(env, "last_broadcast_version", version);
+  return { ok: true, version, previous, total_subscribers: subs.length, sent, skipped_muted: skippedMuted, failed, pruned, dry_run: !!opts.dryRun };
+}
 
 async function storePending(env, pollId, record) {
   const raw = JSON.stringify(record);
@@ -117,11 +256,13 @@ export async function handleRelayRequest(request, env) {
   }
 
   if (path === "/" || path === "/health") {
+    const latestVersion = await readMeta(env, "last_broadcast_version");
     return json({
       ok: !!env.TELEGRAM_BOT_TOKEN,
       service: "memvault-telegram-relay",
       kv: !!env.RELAY_KV,
-      bot_username: env.BOT_USERNAME || ""
+      bot_username: env.BOT_USERNAME || "",
+      latest_version: latestVersion || undefined
     }, env.TELEGRAM_BOT_TOKEN ? 200 : 503);
   }
 
@@ -143,6 +284,32 @@ export async function handleRelayRequest(request, env) {
       allowed_updates: ["message", "callback_query"]
     });
     return json({ ok: true, bot: { id: me.id, username: me.username }, webhook_url: url.origin + "/webhook" });
+  }
+
+  // Admin-only: manually trigger a release broadcast (or dry-run) and check subscriber count.
+  if (path === "/api/subscribers" && method === "GET") {
+    if (!env.ADMIN_SECRET) return json({ error: "admin_secret_not_set" }, 503);
+    const auth = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    if (!safeEq(auth, env.ADMIN_SECRET)) return json({ error: "forbidden" }, 403);
+    const subs = await listSubscribers(env);
+    let muted = 0;
+    for (const cid of subs) if (await isMuted(env, cid)) muted++;
+    return json({ ok: true, total: subs.length, active: subs.length - muted, muted, last_broadcast_version: await readMeta(env, "last_broadcast_version") });
+  }
+
+  if (path === "/api/notify-release" && method === "POST") {
+    if (!env.ADMIN_SECRET) return json({ error: "admin_secret_not_set" }, 503);
+    const auth = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    if (!safeEq(auth, env.ADMIN_SECRET)) return json({ error: "forbidden" }, 403);
+    let body = {};
+    try { const raw = await request.text(); if (raw.trim()) body = JSON.parse(raw); } catch { return json({ error: "invalid_json" }, 400); }
+    const res = await broadcastRelease(env, {
+      version: body.version,
+      notes: body.notes,
+      force: body.force === true,
+      dryRun: body.dry_run === true
+    });
+    return json(res, res.ok ? 200 : 502);
   }
 
   // Forward a message (and optional interactive approval buttons) to a user's Chat ID.
@@ -187,6 +354,7 @@ export async function handleRelayRequest(request, env) {
 
     try {
       const sent = await tgCall(env.TELEGRAM_BOT_TOKEN, "sendMessage", payload);
+      await recordSubscriber(env, chatId);
       return json({ ok: true, result: { message_id: sent.message_id } });
     } catch (e) {
       if (pollId) await deletePending(env, pollId);
@@ -222,12 +390,41 @@ export async function handleRelayRequest(request, env) {
       const chatId = String(u.message.chat.id);
       const txt = String(u.message.text || "").trim();
       if (txt.startsWith("/start") || txt.startsWith("/id")) {
+        await recordSubscriber(env, chatId);
+        if (txt.startsWith("/start")) await setMuted(env, chatId, false);
         await tgCall(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
           chat_id: chatId,
           text:
             `🆔 <b>Your MemVault Chat ID:</b>\n<code>${esc(chatId)}</code>\n\n` +
             `Paste this Chat ID in your MemVault dashboard:\n<b>Access → Telegram Bot → Owner Telegram Chat ID</b>.\n\n` +
-            `<i>Privacy: this relay forwards messages in transit and never stores your memories.</i>`,
+            `<i>Privacy: this relay forwards messages in transit and never stores your memories. You will also get new release alerts (send /mute anytime to opt out).</i>`,
+          parse_mode: "HTML"
+        }).catch(() => {});
+      } else if (txt.startsWith("/version") || txt.startsWith("/update")) {
+        const fetched = await fetchLatestNpmVersion("agent-memvault", 3500);
+        const latest = (fetched && fetched.version) || await readMeta(env, "last_broadcast_version") || "unknown";
+        await tgCall(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+          chat_id: chatId,
+          text:
+            `📦 <b>MemVault Latest Release:</b> <code>v${esc(latest)}</code>\n\n` +
+            `Update: <code>agent-memvault update</code>\n` +
+            `Or: <code>npm install -g agent-memvault@latest</code>\n` +
+            `Restart daemon: <code>agent-memvault service restart</code>`,
+          parse_mode: "HTML"
+        }).catch(() => {});
+      } else if (txt.startsWith("/mute") || txt.startsWith("/unsubscribe")) {
+        await setMuted(env, chatId, true);
+        await tgCall(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+          chat_id: chatId,
+          text: `🔕 Release update alerts muted for this chat. Send <code>/unmute</code> anytime to re-enable.`,
+          parse_mode: "HTML"
+        }).catch(() => {});
+      } else if (txt.startsWith("/unmute") || txt.startsWith("/subscribe")) {
+        await recordSubscriber(env, chatId);
+        await setMuted(env, chatId, false);
+        await tgCall(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+          chat_id: chatId,
+          text: `🔔 Release update alerts enabled! You will be notified when new <code>agent-memvault</code> versions are published.`,
           parse_mode: "HTML"
         }).catch(() => {});
       } else if (txt.startsWith("/help")) {
@@ -235,9 +432,11 @@ export async function handleRelayRequest(request, env) {
           chat_id: chatId,
           text:
             `🛡 <b>MemVault Shared Bot Relay</b>\n` +
-            `• Send <code>/id</code> to get your numeric Chat ID.\n` +
-            `• Paste it in your own MemVault dashboard (localhost or Cloudflare).\n` +
-            `• For zero-relay privacy, you can always use your own @BotFather token instead.`,
+            `• <code>/id</code> — Get your numeric Chat ID\n` +
+            `• <code>/version</code> — Check latest npm version &amp; update command\n` +
+            `• <code>/mute</code> / <code>/unmute</code> — Toggle npm release alerts\n` +
+            `• <code>/help</code> — Show this help message\n\n` +
+            `<i>For zero-relay privacy, you can always use your own @BotFather token instead.</i>`,
           parse_mode: "HTML"
         }).catch(() => {});
       }
@@ -293,8 +492,16 @@ export async function handleRelayRequest(request, env) {
   return json({ error: "not_found" }, 404);
 }
 
+export { broadcastRelease, recordSubscriber, listSubscribers, isMuted, setMuted };
+
 export default {
   fetch(request, env) {
     return handleRelayRequest(request, env);
+  },
+  async scheduled(event, env, ctx) {
+    if (!env.TELEGRAM_BOT_TOKEN) return;
+    const job = broadcastRelease(env, { force: false }).catch((e) => console.error("release cron error", String(e)));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(job);
+    else await job;
   }
 };

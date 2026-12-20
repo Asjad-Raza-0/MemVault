@@ -489,3 +489,92 @@ test("stdio bridge auto-starts local detached daemon on demand and shuts down cl
   const parsed = JSON.parse(out.trim());
   assert.deepEqual(parsed.result, {});
 });
+
+test("update checker, direct Telegram update alerts, and local backups API", async (t) => {
+  const { compareSemver, checkForUpdate } = await import("../src/core/updates.js");
+  const { tgNotifyUpdateAvailable } = await import("../src/telegram/bot.js");
+
+  assert.equal(compareSemver("3.3.0", "3.2.0"), 1);
+  assert.equal(compareSemver("v3.3.0", "3.3.0"), 0);
+  assert.equal(compareSemver("3.2.9", "3.3.0"), -1);
+
+  const dir = mkdtempSync(resolve(tmpdir(), "memvault-upd-"));
+  const srv = await startNodeServer({
+    host: "127.0.0.1",
+    port: 0,
+    dbPath: resolve(dir, "u.db"),
+    memoryToken: OWNER_TOKEN,
+    telegramBotToken: "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
+    telegramChatId: "123456789",
+    enableTelegram: false,
+    enableUpdateCheck: false,
+    localMode: true
+  });
+
+  const sent = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("registry.npmjs.org")) {
+      return new Response(JSON.stringify({ version: "9.9.9" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (u.startsWith("https://api.telegram.org/")) {
+      sent.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ ok: true, result: { message_id: sent.length } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return origFetch(url, init);
+  };
+
+  t.after(async () => {
+    globalThis.fetch = origFetch;
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Update check caches result and flags update available
+  const info = await checkForUpdate(srv.db, "3.3.0", { force: true });
+  assert.equal(info.latest_version, "9.9.9");
+  assert.equal(info.update_available, true);
+
+  // /api/me surfaces cached update info + local_backups=true
+  const me = await (await fetch(`${srv.url}/api/me`, { headers: { authorization: `Bearer ${OWNER_TOKEN}` } })).json();
+  assert.equal(me.update_available, true);
+  assert.equal(me.latest_version, "9.9.9");
+  assert.equal(me.local_backups, true);
+
+  // whoami mentions update available
+  const who = await rpc(srv.url, OWNER_TOKEN, "tools/call", { name: "whoami", arguments: {} });
+  assert.match(who.result.content[0].text, /Update available: v9\.9\.9/);
+
+  // Direct Telegram update notification fires once per version
+  assert.equal(await tgNotifyUpdateAvailable(srv.db, srv.env, info), true);
+  assert.equal(await tgNotifyUpdateAvailable(srv.db, srv.env, info), false);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /v9\.9\.9/);
+
+  // Local backups save, list, download, and block path traversal
+  const saved = await (await fetch(`${srv.url}/api/local-backups`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${OWNER_TOKEN}` }
+  })).json();
+  assert.equal(saved.ok, true);
+  assert.match(saved.name, /^memvault-.*\.json$/);
+
+  const list = await (await fetch(`${srv.url}/api/local-backups`, {
+    headers: { authorization: `Bearer ${OWNER_TOKEN}` }
+  })).json();
+  assert.equal(list.backups.length, 1);
+
+  const dl = await fetch(`${srv.url}/api/local-backups/download?name=${encodeURIComponent(saved.name)}`, {
+    headers: { authorization: `Bearer ${OWNER_TOKEN}` }
+  });
+  assert.equal(dl.status, 200);
+  const dlJson = await dl.json();
+  assert.equal(dlJson.format, 3);
+  assert.ok(Array.isArray(dlJson.versions));
+
+  const trav = await fetch(`${srv.url}/api/local-backups/download?name=../config.json`, {
+    headers: { authorization: `Bearer ${OWNER_TOKEN}` }
+  });
+  assert.equal(trav.status, 404);
+});

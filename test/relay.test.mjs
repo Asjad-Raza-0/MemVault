@@ -8,7 +8,14 @@ function kvMock() {
   return {
     async put(k, v) { map.set(k, v); },
     async get(k) { return map.has(k) ? map.get(k) : null; },
-    async delete(k) { map.delete(k); }
+    async delete(k) { map.delete(k); },
+    async list({ prefix = "" } = {}) {
+      const keys = [];
+      for (const name of map.keys()) {
+        if (name.startsWith(prefix)) keys.push({ name });
+      }
+      return { keys, list_complete: true };
+    }
   };
 }
 
@@ -125,4 +132,102 @@ test("shared Telegram relay validates webhook secret, enforces chat ID ownership
     env
   );
   assert.equal(gone.status, 404);
+});
+
+test("shared Telegram relay tracks subscribers, handles /version /mute /unmute, broadcasts releases, and prunes blocked chats", async (t) => {
+  const sentMessages = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("registry.npmjs.org")) {
+      return new Response(JSON.stringify({ version: "3.3.0" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    const body = init && init.body ? JSON.parse(init.body) : {};
+    if (body.chat_id === "444555666") {
+      return new Response(JSON.stringify({ ok: false, description: "Forbidden: bot was blocked by the user" }), {
+        status: 403,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    sentMessages.push(body);
+    return new Response(JSON.stringify({ ok: true, result: { message_id: sentMessages.length } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+  t.after(() => { globalThis.fetch = origFetch; });
+
+  const token = "123456789:TEST_RELAY_TOKEN_1234567890";
+  const adminSecret = "test_admin_secret_123";
+  const env = { TELEGRAM_BOT_TOKEN: token, ADMIN_SECRET: adminSecret, RELAY_KV: kvMock(), BOT_USERNAME: "TestMemVaultBot" };
+  const secret = createHash("sha256").update("memvault-relay-webhook:" + token).digest("hex").slice(0, 32);
+
+  // Register 3 chats via /id and /api/send
+  await handleRelayRequest(new Request("https://relay.test/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret },
+    body: JSON.stringify({ message: { chat: { id: 111111 }, text: "/id" } })
+  }), env);
+  await handleRelayRequest(new Request("https://relay.test/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret },
+    body: JSON.stringify({ message: { chat: { id: 222222 }, text: "/id" } })
+  }), env);
+  await handleRelayRequest(new Request("https://relay.test/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret },
+    body: JSON.stringify({ message: { chat: { id: 444555666 }, text: "/id" } })
+  }), env);
+
+  // Chat 222222 mutes alerts
+  await handleRelayRequest(new Request("https://relay.test/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret },
+    body: JSON.stringify({ message: { chat: { id: 222222 }, text: "/mute" } })
+  }), env);
+
+  // /version replies with latest npm version
+  sentMessages.length = 0;
+  await handleRelayRequest(new Request("https://relay.test/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret },
+    body: JSON.stringify({ message: { chat: { id: 111111 }, text: "/version" } })
+  }), env);
+  assert.match(sentMessages[0].text, /v3\.3\.0/);
+
+  // Unauthorized /api/notify-release rejected
+  const unauth = await handleRelayRequest(new Request("https://relay.test/api/notify-release", { method: "POST" }), env);
+  assert.equal(unauth.status, 403);
+
+  // Authorized broadcast sends to 111111, skips muted 222222, prunes blocked 444555666
+  sentMessages.length = 0;
+  const brRes = await handleRelayRequest(new Request("https://relay.test/api/notify-release", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${adminSecret}` },
+    body: JSON.stringify({ notes: "Auto-start daemon + 40 MCP tools!" })
+  }), env);
+  assert.equal(brRes.status, 200);
+  const brJson = await brRes.json();
+  assert.equal(brJson.version, "3.3.0");
+  assert.equal(brJson.sent, 1);
+  assert.equal(brJson.skipped_muted, 1);
+  assert.equal(brJson.pruned, 1);
+  assert.equal(sentMessages[0].chat_id, "111111");
+  assert.match(sentMessages[0].text, /MemVault v3\.3\.0 Released!/);
+
+  // Second broadcast without force skips (already broadcast)
+  const br2 = await (await handleRelayRequest(new Request("https://relay.test/api/notify-release", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${adminSecret}` },
+    body: JSON.stringify({})
+  }), env)).json();
+  assert.equal(br2.skipped, true);
+
+  // Subscribers count reflects pruned dead chat
+  const subStats = await (await handleRelayRequest(new Request("https://relay.test/api/subscribers", {
+    headers: { authorization: `Bearer ${adminSecret}` }
+  }), env)).json();
+  assert.equal(subStats.total, 2);
+  assert.equal(subStats.active, 1);
+  assert.equal(subStats.muted, 1);
 });

@@ -15,6 +15,7 @@ import {
 } from "../core/permissions.js";
 import { runBg, syncEntryVector, deleteEntryVectors } from "../core/vectors.js";
 import { searchEntries, searchSessions, snapshot } from "../core/search.js";
+import { getCachedUpdateInfo } from "../core/updates.js";
 import {
   getSetting, shouldGateDestructive, requestAndWaitTelegram,
   tgNotifyPending, tgNotifyGlobalWrite, tgNotifyDelete, applyPendingDecision
@@ -1121,13 +1122,15 @@ async function memoryStatsTool(db, a, ctx, env) {
   const sessCnt = await (await bindAll(db, "SELECT COUNT(*) AS n FROM sessions WHERE " + sessWhere, sp)).first();
   const map = {};
   (counts.results || []).forEach(function (r) { map[r.status] = r.n; });
+  const upd = await getCachedUpdateInfo(db, SERVER.version);
   return [
-    "Health: DB=" + (dbOk ? "ok" : "err") + " · SemanticSearch=" + (env && env.VEC && env.AI ? "enabled" : "off") + " · Backups=" + (env && env.BACKUP_BUCKET ? "enabled" : "off"),
+    "Health: DB=" + (dbOk ? "ok" : "err") + " · SemanticSearch=" + (env && env.VEC && env.AI ? "enabled" : "off") + " · Backups=" + (env && (env.BACKUP_BUCKET || env.LOCAL_BACKUPS) ? "enabled" : "off"),
     "Memories (accessible): active=" + (map.active || 0) + ", done=" + (map.done || 0) + ", superseded=" + (map.superseded || 0) + ", archived=" + (map.archived || 0),
     "Stale active notes (>" + STALE_DAYS + "d): " + (stale ? stale.n : 0) + " · Expiring within 7d: " + (expSoon ? expSoon.n : 0),
     "Sessions (accessible): " + (sessCnt ? sessCnt.n : 0),
-    "Pending proposals (" + (ctx.role === "owner" ? "global queue" : "yours") + "): entries=" + (pendE ? pendE.n : 0) + ", sessions=" + (pendS ? pendS.n : 0)
-  ].join("\n");
+    "Pending proposals (" + (ctx.role === "owner" ? "global queue" : "yours") + "): entries=" + (pendE ? pendE.n : 0) + ", sessions=" + (pendS ? pendS.n : 0),
+    upd.update_available ? "Update available: v" + upd.latest_version + " (running v" + SERVER.version + ") — run `agent-memvault update`" : ""
+  ].filter(Boolean).join("\n");
 }
 
 // ---------- new high-impact & hygiene tools ----------
@@ -1527,14 +1530,16 @@ async function whoamiTool(db, a, ctx) {
   try { await db.prepare("SELECT 1 AS x").first(); dbOk = true; } catch (e) {}
   const vis = await visibleProjects(ctx, db, 100);
   const grants = Object.keys(ctx.grants).sort().map(function (k) { return k + "=" + ctx.grants[k]; });
+  const upd = await getCachedUpdateInfo(db, SERVER.version);
   return [
     "Server: " + SERVER.name + " v" + SERVER.version + " (db: " + (dbOk ? "ok" : "error") + ", time_utc: " + nowIso() + ")",
     "Key: " + (ctx.name || ctx.keyId) + " (" + ctx.keyId + ")",
     "Role: " + ctx.role + (ctx.via ? " · via " + ctx.via : ""),
     "Pack: " + ctx.pack + " · global_access=" + ctx.globalLevel + " · can_create_projects=" + (ctx.canCreate ? "true" : "false") + " · skip_global=" + (ctx.skipGlobal ? "true" : "false"),
     "Grants: " + (grants.length ? grants.join(", ") : "(none)"),
-    "Visible projects (" + vis.length + "): " + (vis.length ? vis.map(function (p) { return p.slug + " [" + LEVELS[levelFor(ctx, p.slug)] + "]"; }).join(", ") : "(none)")
-  ].join("\n");
+    "Visible projects (" + vis.length + "): " + (vis.length ? vis.map(function (p) { return p.slug + " [" + LEVELS[levelFor(ctx, p.slug)] + "]"; }).join(", ") : "(none)"),
+    upd.update_available ? "Update available: v" + upd.latest_version + " — run `agent-memvault update`" : ""
+  ].filter(Boolean).join("\n");
 }
 
 const S = function (d) { return { type: "string", description: d }; };

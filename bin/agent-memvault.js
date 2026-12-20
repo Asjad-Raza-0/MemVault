@@ -17,7 +17,63 @@ const homeDir = resolve(homedir(), ".memvault");
 const cfgFile = resolve(homeDir, "config.json");
 const pidFile = resolve(homeDir, "memvault.pid");
 const logFile = resolve(homeDir, "memvault.log");
+const updateCheckFile = resolve(homeDir, "update-check.json");
 const offlineAlertStamp = resolve(homeDir, ".last-offline-alert");
+
+function getCliVersion() {
+  try {
+    return JSON.parse(readFileSync(resolve(pkgRoot, "package.json"), "utf8")).version || "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+function compareSemverLocal(a, b) {
+  const parse = (v) => {
+    const clean = String(v || "").trim().replace(/^v/i, "").split("-")[0];
+    if (!/^\d+(\.\d+){0,2}$/.test(clean)) return null;
+    const p = clean.split(".").map((n) => parseInt(n, 10));
+    while (p.length < 3) p.push(0);
+    return p;
+  };
+  const pa = parse(a), pb = parse(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] > pb[i]) return 1;
+    if (pa[i] < pb[i]) return -1;
+  }
+  return 0;
+}
+
+async function checkCliUpdate({ force = false } = {}) {
+  const current = getCliVersion();
+  if (process.env.CI && !force) return { current, latest: "", updateAvailable: false };
+  try {
+    if (!force && existsSync(updateCheckFile)) {
+      const cached = JSON.parse(readFileSync(updateCheckFile, "utf8"));
+      if (cached && cached.latest && (Date.now() - Date.parse(cached.checked_at || "")) < 6 * 3600 * 1000) {
+        return { current, latest: cached.latest, updateAvailable: compareSemverLocal(cached.latest, current) > 0 };
+      }
+    }
+  } catch { /* ignore stale cache */ }
+  try {
+    const r = await fetch("https://registry.npmjs.org/agent-memvault/latest", {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(2500)
+    });
+    if (!r.ok) return { current, latest: "", updateAvailable: false };
+    const j = await r.json();
+    const latest = typeof j?.version === "string" ? j.version.trim() : "";
+    if (!latest) return { current, latest: "", updateAvailable: false };
+    try {
+      mkdirSync(homeDir, { recursive: true });
+      writeFileSync(updateCheckFile, JSON.stringify({ latest, checked_at: new Date().toISOString() }, null, 2) + "\n", "utf8");
+    } catch { /* ignore */ }
+    return { current, latest, updateAvailable: compareSemverLocal(latest, current) > 0 };
+  } catch {
+    return { current, latest: "", updateAvailable: false };
+  }
+}
 
 function parseArgs(argv) {
   const args = [];
@@ -334,6 +390,7 @@ Usage:
   agent-memvault [start] [options]          Start local server + dashboard (default)
   agent-memvault start -d                   Start in background (safe to close terminal!)
   agent-memvault service <action>           Auto-start on login (install|uninstall|status|start|stop|restart|logs)
+  agent-memvault update [--check]           Check for or install the latest npm release
   agent-memvault connect <client> [opts]    One-line auto-connect (no manual file edits!)
   agent-memvault configure <client> [opts]  Print one-line command (add --apply to run it)
   agent-memvault deploy                     Guided deploy to YOUR own free Cloudflare account
@@ -564,10 +621,48 @@ async function cmdService(actionRaw, flags) {
   console.log(`  Auto-start on login: ${installed ? `installed (${spec.file})` : "not installed"}`);
   console.log(`  Background PID:      ${pid ? `${pid} (${alive ? "alive" : "stale"})` : "(none)"}`);
   console.log(`  Live server:         ${health ? `ONLINE (v${health.version}) at ${baseUrl}` : `OFFLINE at ${baseUrl}`}`);
-  console.log(`  Log file:            ${logFile}`);
+  console.log("  Log file:            " + logFile);
+  const upd = await checkCliUpdate();
+  if (upd.updateAvailable) {
+    console.log(`\n  Update available: v${upd.latest} (you have v${upd.current}) — run \`agent-memvault update\``);
+  }
   if (!installed) console.log("\n  Tip: Run `agent-memvault service install` to auto-start silently at login.");
   else if (!health) console.log("\n  Tip: Run `agent-memvault service start` to start it right now.");
   console.log("");
+}
+
+async function cmdUpdate(flags) {
+  const upd = await checkCliUpdate({ force: true });
+  console.log(`\nMemVault version: v${upd.current}`);
+  if (!upd.latest) {
+    console.log("Could not reach npm registry (https://registry.npmjs.org/agent-memvault/latest). Check your internet connection.\n");
+    process.exit(1);
+  }
+  console.log(`Latest on npm:    v${upd.latest}`);
+  if (!upd.updateAvailable && !flags.force) {
+    console.log("✓ You are already on the latest version!\n");
+    return;
+  }
+  if (flags.check) {
+    console.log(`\nUpdate available! Run: agent-memvault update\n  (or: npm install -g agent-memvault@latest)\n`);
+    return;
+  }
+  console.log(`\nInstalling agent-memvault@${upd.latest} globally via npm...`);
+  const res = process.platform === "win32"
+    ? spawnSync(`npm install -g agent-memvault@latest`, { stdio: "inherit", shell: true })
+    : spawnSync("npm", ["install", "-g", "agent-memvault@latest"], { stdio: "inherit", shell: false });
+  if (res.status !== 0) {
+    console.error("\n✗ Update failed. Run manually: npm install -g agent-memvault@latest\n");
+    process.exit(res.status || 1);
+  }
+  const pid = readPid();
+  if (pid && isProcessAlive(pid)) {
+    console.log("\nRestarting background MemVault daemon with the new version...");
+    await stopDaemon();
+    const restarted = await spawnDaemon(flags);
+    console.log(`✓ Restarted at ${restarted.url}/app (PID ${restarted.pid})`);
+  }
+  console.log(`\n✓ Updated to agent-memvault v${upd.latest}!\n`);
 }
 
 function commandExists(bin) {
@@ -1221,7 +1316,12 @@ async function cmdDoctor(flags) {
     console.log(`Doctor finished with ${failed} failure(s).\n`);
     process.exit(1);
   }
-  console.log("All checks passed! MemVault is healthy and ready.\n");
+  console.log("  All checks passed! MemVault is healthy and ready.");
+  const upd = await checkCliUpdate();
+  if (upd.updateAvailable) {
+    console.log(`  Update available: v${upd.latest} (you have v${upd.current}) — run \`agent-memvault update\``);
+  }
+  console.log("");
 }
 
 const { args, flags } = parseArgs(process.argv.slice(2));
@@ -1233,6 +1333,8 @@ if (flags.help || cmd === "help") {
   cmdStart(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "service" || cmd === "daemon") {
   cmdService(args[1] || "status", flags).catch((e) => { console.error(e.message || e); process.exit(1); });
+} else if (cmd === "update" || cmd === "upgrade") {
+  cmdUpdate(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "connect") {
   cmdConfigure(args[1] || "all", flags, true);
 } else if (cmd === "configure" || cmd === "config") {

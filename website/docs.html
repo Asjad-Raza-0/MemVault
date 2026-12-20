@@ -176,8 +176,11 @@ agent-memvault connect agy    --url https://YOUR-WORKER.workers.dev/mcp --token 
             <tr><th>Command</th><th>What it does</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>agent-memvault</code></td><td>Starts the local server, dashboard, and Telegram poller on port 3131.</td></tr>
-            <tr><td><code>agent-memvault connect &lt;tool&gt;</code></td><td>Auto-connects a client (<code>claude</code>, <code>agy</code>, <code>opencode</code>, <code>codex</code>, <code>gemini</code>, <code>vscode</code>, <code>cursor</code>, <code>windsurf</code>, <code>claude-desktop</code>, or <code>all</code>).</td></tr>
+            <tr><td><code>agent-memvault</code></td><td>Starts the local server, dashboard, and Telegram poller on port 3131 (<code>-d</code> / <code>--daemon</code> runs detached, <code>--tools=core</code> exposes 11 essential tools).</td></tr>
+            <tr><td><code>agent-memvault service &lt;action&gt;</code></td><td>Manages background daemon &amp; silent login auto-start (<code>install</code>, <code>uninstall</code>, <code>status</code>, <code>start</code>, <code>stop</code>, <code>restart</code>, <code>logs</code>).</td></tr>
+            <tr><td><code>agent-memvault update [--check]</code></td><td>Checks npm for the latest release, installs globally, and restarts the background daemon.</td></tr>
+            <tr><td><code>agent-memvault doctor [--write-test]</code></td><td>Runs a 30-second self-check across health, DB, MCP tools, resources, prompts, secret scanner, and Telegram Guard.</td></tr>
+            <tr><td><code>agent-memvault connect &lt;tool&gt;</code></td><td>Auto-connects a client (<code>claude</code>, <code>agy</code>, <code>opencode</code>, <code>codex</code>, <code>gemini</code>, <code>vscode</code>, <code>cursor</code>, <code>windsurf</code>, <code>claude-desktop</code>, or <code>all</code>). Add <code>--via-stdio</code> for wake-on-agent-start.</td></tr>
             <tr><td><code>agent-memvault configure &lt;tool&gt;</code></td><td>Prints the pre-filled one-line command (or <code>all</code>) without modifying anything. Add <code>--apply</code> to run it.</td></tr>
             <tr><td><code>agent-memvault deploy</code></td><td>Walks through deploying MemVault into your own free Cloudflare account.</td></tr>
             <tr><td><code>agent-memvault stdio --url U --token T</code></td><td>Bridges stdio-only MCP desktop clients to an HTTP MemVault endpoint.</td></tr>
@@ -195,7 +198,7 @@ agent-memvault connect agy    --url https://YOUR-WORKER.workers.dev/mcp --token 
       <ol>
         <li>Open <a href="https://t.me/TheMemVault_bot">@TheMemVault_bot</a> in Telegram and send <code>/id</code> to receive your numeric Chat ID.</li>
         <li>In your MemVault dashboard, paste the public relay URL <code>https://memvault-telegram-relay.denver-bim.workers.dev</code> and your numeric Chat ID, then click <strong>Save</strong> and <strong>Send test</strong>.</li>
-        <li>Approve or reject pending memories, new OAuth apps, and deletes directly from Telegram — works on both localhost and Cloudflare.</li>
+        <li>Approve or reject pending memories, new OAuth apps, and deletes directly from Telegram — works on both localhost and Cloudflare. Use <code>/version</code> to check the latest npm release and <code>/mute</code> or <code>/unmute</code> to toggle update alerts.</li>
       </ol>
       <h3>Option B: Your own private bot (zero relay)</h3>
       <ol>
