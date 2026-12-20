@@ -16,7 +16,7 @@ import {
 import { sha256 } from "../core/auth.js";
 import { checkForUpdate, getCachedUpdateInfo } from "../core/updates.js";
 import {
-  getTgConfig, setSetting, tgCall, tgSend, tgNotifyKeyCreated,
+  getTgConfig, setSetting, tgCall, tgSend, tgNotifyKeyCreated, tgNotifyUpdateAvailable,
   resolveApprovalRequest, applyPendingDecision, telegramWebhookSecret
 } from "../telegram/bot.js";
 
@@ -245,6 +245,9 @@ async function adminData(request, env, seg, method, ctx, exec) {
     const u = new URL(request.url);
     const force = u.searchParams.get("force") === "1" || u.searchParams.get("force") === "true";
     const info = await checkForUpdate(db, SERVER.version, { force, offline: u.searchParams.get("offline") === "1" });
+    if (info && info.update_available) {
+      runBg(exec, tgNotifyUpdateAvailable(db, env, info));
+    }
     return apiJson(info);
   }
 

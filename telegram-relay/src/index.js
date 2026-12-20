@@ -61,23 +61,72 @@ async function tgCall(token, method, body) {
 const MEM_STORE = new Map();
 const MEM_SUBS = new Map();
 const MEM_UNSUB = new Set();
+const MEM_NOTIFIED = new Map();
 const MEM_META = new Map();
 const DECISION_TTL_SEC = 900; // 15 min
+const NOTIFIED_TTL_SEC = 14 * 86400; // 14 days
 
-async function recordSubscriber(env, chatId) {
+function cleanSemver(v) {
+  const s = String(v || "").trim().replace(/^v/i, "");
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(s) ? s.slice(0, 32) : "";
+}
+
+async function recordSubscriber(env, chatId, clientVersion = "") {
   if (!isValidChatId(chatId)) return;
   const key = "sub:" + chatId;
   const now = new Date().toISOString();
+  const ver = cleanSemver(clientVersion);
   try {
     if (env.RELAY_KV) {
-      // Check first so repeated /api/send calls do not burn Cloudflare KV write quota.
-      const existing = await env.RELAY_KV.get(key);
-      if (existing) return;
-      await env.RELAY_KV.put(key, JSON.stringify({ added_at: now }));
-    } else if (!MEM_SUBS.has(chatId)) {
-      MEM_SUBS.set(chatId, { added_at: now });
+      // Check first so repeated /api/send calls do not burn Cloudflare KV write quota unless version changed.
+      const existingRaw = await env.RELAY_KV.get(key);
+      if (existingRaw) {
+        if (!ver) return;
+        let existing = {};
+        try { existing = JSON.parse(existingRaw) || {}; } catch {}
+        if (existing.last_version === ver) return;
+        await env.RELAY_KV.put(key, JSON.stringify({ ...existing, last_version: ver, updated_at: now }));
+        return;
+      }
+      await env.RELAY_KV.put(key, JSON.stringify(ver ? { added_at: now, last_version: ver } : { added_at: now }));
+    } else {
+      const existing = MEM_SUBS.get(chatId);
+      if (!existing) MEM_SUBS.set(chatId, ver ? { added_at: now, last_version: ver } : { added_at: now });
+      else if (ver && existing.last_version !== ver) MEM_SUBS.set(chatId, { ...existing, last_version: ver, updated_at: now });
     }
   } catch { /* best-effort */ }
+}
+
+async function readSubscriberInfo(env, chatId) {
+  try {
+    if (env.RELAY_KV) {
+      const raw = await env.RELAY_KV.get("sub:" + chatId);
+      return raw ? JSON.parse(raw) : {};
+    }
+    return MEM_SUBS.get(chatId) || {};
+  } catch {
+    return {};
+  }
+}
+
+async function readNotifiedVersion(env, chatId) {
+  try {
+    if (env.RELAY_KV) return (await env.RELAY_KV.get("notified:" + chatId)) || "";
+    const hit = MEM_NOTIFIED.get(chatId);
+    if (!hit || hit.exp <= Date.now()) { MEM_NOTIFIED.delete(chatId); return ""; }
+    return hit.ver;
+  } catch {
+    return "";
+  }
+}
+
+async function markNotifiedVersion(env, chatId, version) {
+  const ver = cleanSemver(version);
+  if (!ver || !isValidChatId(chatId)) return;
+  try {
+    if (env.RELAY_KV) await env.RELAY_KV.put("notified:" + chatId, ver, { expirationTtl: NOTIFIED_TTL_SEC });
+    else MEM_NOTIFIED.set(chatId, { ver, exp: Date.now() + NOTIFIED_TTL_SEC * 1000 });
+  } catch { /* ignore */ }
 }
 
 async function isMuted(env, chatId) {
@@ -159,18 +208,35 @@ async function broadcastRelease(env, opts = {}) {
 
   const subs = await listSubscribers(env);
   const notes = opts.notes ? "\n" + esc(String(opts.notes).trim().slice(0, 600)) + "\n" : "";
-  const msg =
-    `🚀 <b>MemVault v${esc(version)} Released!</b>\n` +
-    notes +
-    `\nUpdate now: <code>agent-memvault update</code>\n` +
-    `(or <code>npm install -g agent-memvault@latest</code>)\n` +
-    `Restart background daemon: <code>agent-memvault service restart</code>\n\n` +
-    `<i>Release notes: https://github.com/Asjad-Raza-0/MemVault/releases\nSend /mute anytime to stop release alerts.</i>`;
 
-  let sent = 0, skippedMuted = 0, failed = 0, pruned = 0;
+  let sent = 0, skippedMuted = 0, skippedUpToDate = 0, skippedAlreadyNotified = 0, failed = 0, pruned = 0;
   for (let i = 0; i < subs.length; i++) {
     const cid = subs[i];
     if (await isMuted(env, cid)) { skippedMuted++; continue; }
+    const info = await readSubscriberInfo(env, cid);
+    const knownVer = cleanSemver(info && info.last_version);
+    if (!opts.force && knownVer && compareSemver(version, knownVer) <= 0) {
+      skippedUpToDate++;
+      continue;
+    }
+    if (!opts.force) {
+      const notifiedVer = await readNotifiedVersion(env, cid);
+      if (notifiedVer && compareSemver(version, notifiedVer) <= 0) {
+        skippedAlreadyNotified++;
+        continue;
+      }
+    }
+    const verLine = knownVer
+      ? `<b>You are using:</b> <code>v${esc(knownVer)}</code>\n<b>Newly published:</b> <code>v${esc(version)}</code>\n`
+      : `<b>Newly published:</b> <code>v${esc(version)}</code>\n<b>Your version:</b> check with <code>agent-memvault --version</code>\n`;
+    const msg =
+      `🚀 <b>MemVault Update Available</b>\n` +
+      verLine +
+      notes +
+      `\nUpdate now: <code>agent-memvault update</code>\n` +
+      `(or <code>npm install -g agent-memvault@latest</code>)\n` +
+      `Restart background daemon: <code>agent-memvault service restart</code>\n\n` +
+      `<i>Release notes: https://github.com/Asjad-Raza-0/MemVault/releases\nSend /mute anytime to stop release alerts.</i>`;
     if (opts.dryRun) { sent++; continue; }
     try {
       await tgCall(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
@@ -179,6 +245,7 @@ async function broadcastRelease(env, opts = {}) {
         parse_mode: "HTML",
         disable_web_page_preview: true
       });
+      await markNotifiedVersion(env, cid, version);
       sent++;
     } catch (e) {
       const errMsg = String((e && e.message) || e);
@@ -194,7 +261,7 @@ async function broadcastRelease(env, opts = {}) {
     }
   }
   if (!opts.dryRun) await writeMeta(env, "last_broadcast_version", version);
-  return { ok: true, version, previous, total_subscribers: subs.length, sent, skipped_muted: skippedMuted, failed, pruned, dry_run: !!opts.dryRun };
+  return { ok: true, version, previous, total_subscribers: subs.length, sent, skipped_muted: skippedMuted, skipped_up_to_date: skippedUpToDate, skipped_already_notified: skippedAlreadyNotified, failed, pruned, dry_run: !!opts.dryRun };
 }
 
 async function storePending(env, pollId, record) {
@@ -354,7 +421,8 @@ export async function handleRelayRequest(request, env) {
 
     try {
       const sent = await tgCall(env.TELEGRAM_BOT_TOKEN, "sendMessage", payload);
-      await recordSubscriber(env, chatId);
+      await recordSubscriber(env, chatId, body.client_version || request.headers.get("x-memvault-version") || "");
+      if (body.notify_version) await markNotifiedVersion(env, chatId, body.notify_version);
       return json({ ok: true, result: { message_id: sent.message_id } });
     } catch (e) {
       if (pollId) await deletePending(env, pollId);

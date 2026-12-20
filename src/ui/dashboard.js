@@ -554,7 +554,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     q: '', fProj: '', fKind: '', fStatus: 'active', fSort: 'updated', projQ: '',
     selIds: new Set(), sel: null, linking: null, prev: '',
     hideP: new Set(), hideK: new Set(), arch: false, pendOn: true, priv: true,
-    trunc: false, dirtyCheck: null, lastFocus: null, loadErr: ''
+    trunc: false, dirtyCheck: null, lastFocus: null, loadErr: '', dismissedUpdate: ''
   };
   const G = { nodes: [], edges: [], T: { x: 0, y: 0, k: 1 }, alpha: 0, raf: 0, cv: null, auto: true, hover: null, drag: null, info: null, banner: null };
 
@@ -799,6 +799,62 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     }
   }
 
+  const updateBannerEl = () => {
+    if (!S.me || !S.me.update_available || !S.me.latest_version) return null;
+    if (S.dismissedUpdate === S.me.latest_version) return null;
+    return h('div', {
+      id: 'global-update-banner',
+      class: 'panel',
+      role: 'status',
+      style: {
+        display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
+        gap: '12px', padding: '12px 16px', marginBottom: '16px', borderColor: 'var(--acc)',
+        background: 'var(--acc-soft)'
+      }
+    },
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 } },
+        h('span', { class: 'dot', style: { background: 'var(--acc)', width: '8px', height: '8px' } }),
+        h('b', 0, 'Update available'),
+        h('span', { class: 'sm' }, 'You are using ', h('code', { class: 'mono xs' }, 'v' + (S.me.version || '')), ' · Newly published: ', h('code', { class: 'mono xs' }, 'v' + S.me.latest_version)),
+        h('code', { class: 'mono xs muted' }, S.me.update_command || 'agent-memvault update')
+      ),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'compact primary', onclick: () => copy(S.me.update_command || 'agent-memvault update', 'Update command copied') }, 'Copy command'),
+        h('button', { type: 'button', class: 'compact', onclick: () => pollUpdate(true, true) }, 'Check again'),
+        h('button', { type: 'button', class: 'compact ghost', onclick: () => { S.dismissedUpdate = S.me.latest_version; mountUpdateBanner(); } }, 'Dismiss')
+      )
+    );
+  };
+
+  const mountUpdateBanner = () => {
+    const old = document.getElementById('global-update-banner');
+    if (old) old.remove();
+    const pageEl = main.querySelector('.page');
+    const el = updateBannerEl();
+    if (pageEl && el) pageEl.prepend(el);
+  };
+
+  let updateTimerId = 0;
+  async function pollUpdate(force = false, notify = false) {
+    try {
+      const u = await api('GET', '/api/update' + (force ? '?force=1' : ''));
+      if (!u || !S.me) return;
+      const changed = S.me.update_available !== u.update_available || S.me.latest_version !== u.latest_version;
+      S.me.latest_version = u.latest_version;
+      S.me.update_available = u.update_available;
+      S.me.update_command = u.update_command;
+      if (changed) S.dismissedUpdate = '';
+      if (S.tab !== 'graph') mountUpdateBanner();
+      if (notify) {
+        toast(u.update_available
+          ? 'Update available: v' + u.current_version + ' → v' + u.latest_version
+          : 'You are up to date (v' + (u.current_version || S.me.version || '') + ')');
+      }
+    } catch (e) {
+      if (notify) toast('Could not check npm registry right now.', true);
+    }
+  }
+
   async function boot() {
     renderSkeleton();
     try {
@@ -807,15 +863,8 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       S.loadErr = '';
       renderChrome();
       renderView();
-      api('GET', '/api/update').then(u => {
-        if (u && S.me) {
-          const changed = S.me.update_available !== u.update_available || S.me.latest_version !== u.latest_version;
-          S.me.latest_version = u.latest_version;
-          S.me.update_available = u.update_available;
-          S.me.update_command = u.update_command;
-          if (changed && S.tab === 'overview') vOverview();
-        }
-      }).catch(() => {});
+      pollUpdate(false, false);
+      if (!updateTimerId) updateTimerId = setInterval(() => pollUpdate(false, false), 15 * 60 * 1000);
     } catch (e) {
       if (e.auth) {
         const had = !!getToken();
@@ -845,15 +894,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     } else {
       renderChrome();
       renderView();
-      api('GET', '/api/update').then(u => {
-        if (u && S.me) {
-          const changed = S.me.update_available !== u.update_available || S.me.latest_version !== u.latest_version;
-          S.me.latest_version = u.latest_version;
-          S.me.update_available = u.update_available;
-          S.me.update_command = u.update_command;
-          if (changed && S.tab === 'overview') vOverview();
-        }
-      }).catch(() => {});
+      pollUpdate(false, false);
     }
   }
 
@@ -917,6 +958,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       access: vAccess,
       system: vSystem
     })[S.tab]();
+    if (S.tab !== 'graph') mountUpdateBanner();
   }
 
   /* Drawer / Sheet with unsaved-changes guard */
@@ -1110,23 +1152,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       ...S.projects
     ].filter(p => !projFilter || (p.name + ' ' + p.slug + ' ' + (p.goal || '')).toLowerCase().includes(projFilter));
 
-    const updateBanner = (S.me && S.me.update_available && S.me.latest_version) ? h('div', {
-      class: 'panel',
-      style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', marginBottom: '16px', borderColor: 'var(--acc)' }
-    },
-      h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
-        h('span', { class: 'dot', style: { background: 'var(--acc)', width: '8px', height: '8px' } }),
-        h('b', 0, 'Update available: v' + S.me.latest_version),
-        h('span', { class: 'sm muted' }, 'You are running v' + (S.me.version || '') + '. Run '),
-        h('code', { class: 'mono xs' }, S.me.update_command || 'agent-memvault update')
-      ),
-      h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'compact primary', onclick: () => copy(S.me.update_command || 'agent-memvault update', 'Update command copied') }, 'Copy command')
-      )
-    ) : null;
-
     main.replaceChildren(h('div', { class: 'page' },
-      updateBanner,
       h('div', { class: 'metrics' },
         h('button', { type: 'button', class: 'metric', onclick: () => goTab('memories', { memSub: 'notes', fProj: '', fStatus: 'active' }) },
           h('div', { class: 'metric-label' }, 'Active memories'),
@@ -2162,7 +2188,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
         makeSwitch(st.tg_notify_keys !== '0', 'Alert on new API keys', 'Notify with a one-tap Revoke button when a key is created.', v => saveTg({ tg_notify_keys: v })),
         makeSwitch(st.tg_notify_deletes !== '0', 'Alert on deletes and archives', 'Notify when memories or sessions are removed.', v => saveTg({ tg_notify_deletes: v })),
         makeSwitch(st.tg_notify_lifecycle !== '0', 'Alert on server start / stop', 'Notify when the local MemVault server starts or shuts down.', v => saveTg({ tg_notify_lifecycle: v })),
-        makeSwitch(st.tg_notify_updates !== '0', 'Alert on new npm releases', 'Direct-bot users get notified once when a newer agent-memvault version ships (shared relay notifies automatically).', v => saveTg({ tg_notify_updates: v }))
+        makeSwitch(st.tg_notify_updates !== '0', 'Alert on new npm releases', 'Send a Telegram alert (direct bot and shared relay) showing your running version and the newly published version.', v => saveTg({ tg_notify_updates: v }))
       )
     ));
   }
@@ -2444,7 +2470,10 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
         h('section', { class: 'panel' },
           h('div', { class: 'panel-head' },
             h('h3', 0, 'Maintenance'),
-            svc.vectorize ? h('button', { type: 'button', class: 'compact', onclick: () => act(async () => { const r = await api('POST', '/api/vectors/reindex'); toast('Indexed ' + r.indexed + ' notes'); }) }, 'Reindex vectors') : null
+            h('div', { class: 'actions' },
+              h('button', { type: 'button', class: 'compact', onclick: () => pollUpdate(true, true) }, 'Check for updates'),
+              svc.vectorize ? h('button', { type: 'button', class: 'compact', onclick: () => act(async () => { const r = await api('POST', '/api/vectors/reindex'); toast('Indexed ' + r.indexed + ' notes'); }) }, 'Reindex vectors') : null
+            )
           ),
           h('div', { class: 'stack', style: { gap: 0 } },
             h('div', { class: 'split', style: { padding: '9px 0', borderBottom: '1px solid var(--border)' } },

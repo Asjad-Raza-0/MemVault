@@ -1,7 +1,7 @@
 // Lightweight, non-blocking npm update checker (zero local imports, works on Node.js and Cloudflare Workers).
 
 const NPM_REGISTRY_URL = "https://registry.npmjs.org/agent-memvault/latest";
-const UPDATE_CHECK_TTL_MS = 6 * 3600 * 1000;
+const UPDATE_CHECK_TTL_MS = 15 * 60 * 1000;
 const UPDATE_CACHE_KEY = "update_check_cache";
 
 function parseSemverParts(v) {

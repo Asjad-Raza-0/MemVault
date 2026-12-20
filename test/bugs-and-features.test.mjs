@@ -546,11 +546,34 @@ test("update checker, direct Telegram update alerts, and local backups API", asy
   const who = await rpc(srv.url, OWNER_TOKEN, "tools/call", { name: "whoami", arguments: {} });
   assert.match(who.result.content[0].text, /Update available: v9\.9\.9/);
 
-  // Direct Telegram update notification fires once per version
+  // Direct Telegram update notification fires once per version and states both versions clearly
   assert.equal(await tgNotifyUpdateAvailable(srv.db, srv.env, info), true);
   assert.equal(await tgNotifyUpdateAvailable(srv.db, srv.env, info), false);
   assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /v9\.9\.9/);
+  assert.match(sent[0].text, /You are using:.*v3\.3\.0/);
+  assert.match(sent[0].text, /Newly published:.*v9\.9\.9/);
+
+  // Relay-mode Telegram update notification also works and passes client_version + notify_version
+  const relayCalls = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith("https://relay.test/api/send")) {
+      relayCalls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return origFetch(url, init);
+  };
+  const relayEnv = Object.assign({}, srv.env, { TELEGRAM_BOT_TOKEN: "", TELEGRAM_RELAY_URL: "https://relay.test", TELEGRAM_CHAT_ID: "123456789" });
+  const relayInfo = { current_version: "3.4.0", latest_version: "10.0.0", update_available: true };
+  assert.equal(await tgNotifyUpdateAvailable(srv.db, relayEnv, relayInfo), true);
+  assert.equal(relayCalls.length, 1);
+  assert.equal(relayCalls[0].notify_version, "10.0.0");
+  assert.match(relayCalls[0].text, /You are using:.*v3\.4\.0/);
+  assert.match(relayCalls[0].text, /Newly published:.*v10\.0\.0/);
+  assert.ok(relayCalls[0].client_version);
+
+  // Restore fetch for local backups API checks
+  globalThis.fetch = origFetch;
 
   // Local backups save, list, download, and block path traversal
   const saved = await (await fetch(`${srv.url}/api/local-backups`, {

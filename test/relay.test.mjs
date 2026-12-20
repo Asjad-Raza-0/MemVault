@@ -213,7 +213,43 @@ test("shared Telegram relay tracks subscribers, handles /version /mute /unmute, 
   assert.equal(brJson.skipped_muted, 1);
   assert.equal(brJson.pruned, 1);
   assert.equal(sentMessages[0].chat_id, "111111");
-  assert.match(sentMessages[0].text, /MemVault v3\.3\.0 Released!/);
+  assert.match(sentMessages[0].text, /MemVault Update Available/);
+  assert.match(sentMessages[0].text, /Newly published:.*v3\.3\.0/);
+
+  // Test personalized version message + skip already up-to-date + skip already notified via notify_version
+  await handleRelayRequest(new Request("https://relay.test/api/send", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: "555666777", text: "hi", client_version: "3.2.0" })
+  }), env);
+  await handleRelayRequest(new Request("https://relay.test/api/send", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: "666777888", text: "hi", client_version: "3.3.0" })
+  }), env);
+  await handleRelayRequest(new Request("https://relay.test/api/send", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: "777888999", text: "update", client_version: "3.2.0", notify_version: "3.4.0" })
+  }), env);
+  sentMessages.length = 0;
+  const br3 = await (await handleRelayRequest(new Request("https://relay.test/api/notify-release", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${adminSecret}` },
+    body: JSON.stringify({ version: "3.4.0" })
+  }), env)).json();
+  assert.equal(br3.skipped_up_to_date, 0);
+  assert.equal(br3.skipped_already_notified, 1);
+  const personalized = sentMessages.find((m) => m.chat_id === "555666777");
+  assert.ok(personalized, "expected message for 555666777");
+  assert.match(personalized.text, /You are using:.*v3\.2\.0/);
+  assert.match(personalized.text, /Newly published:.*v3\.4\.0/);
+  const olderOnly = await (await handleRelayRequest(new Request("https://relay.test/api/notify-release", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${adminSecret}` },
+    body: JSON.stringify({ version: "3.3.0" })
+  }), env)).json();
+  assert.equal(olderOnly.skipped, true);
 
   // Second broadcast without force skips (already broadcast)
   const br2 = await (await handleRelayRequest(new Request("https://relay.test/api/notify-release", {
@@ -223,11 +259,11 @@ test("shared Telegram relay tracks subscribers, handles /version /mute /unmute, 
   }), env)).json();
   assert.equal(br2.skipped, true);
 
-  // Subscribers count reflects pruned dead chat
+  // Subscribers count reflects pruned dead chat + 3 added chats
   const subStats = await (await handleRelayRequest(new Request("https://relay.test/api/subscribers", {
     headers: { authorization: `Bearer ${adminSecret}` }
   }), env)).json();
-  assert.equal(subStats.total, 2);
-  assert.equal(subStats.active, 1);
+  assert.equal(subStats.total, 5);
+  assert.equal(subStats.active, 4);
   assert.equal(subStats.muted, 1);
 });

@@ -56,7 +56,7 @@ async function tgSend(cfg, payload) {
     return await tgCall(cfg.token, "sendMessage", payload);
   }
   if (cfg.mode === "relay") {
-    const body = Object.assign({}, payload);
+    const body = Object.assign({}, payload, { client_version: SERVER.version });
     const hasButtons = !!(body.reply_markup && Array.isArray(body.reply_markup.inline_keyboard));
     let pollId = "", pollSecret = "";
     if (hasButtons) {
@@ -207,16 +207,21 @@ async function tgNotifyUpdateAvailable(db, env, updateInfo) {
   try {
     if (!updateInfo || !updateInfo.update_available || !updateInfo.latest_version) return false;
     const cfg = await getTgConfig(db, env);
-    // In relay mode, the shared relay broadcasts new releases directly to all users (avoids duplicate pings).
-    if (!cfg.enabled || cfg.mode !== "direct" || cfg.settings.tg_notify_updates === "0") return false;
+    if (!cfg.enabled || cfg.settings.tg_notify_updates === "0") return false;
     const last = await getSetting(db, "last_notified_npm_version");
     if (last === updateInfo.latest_version) return false;
-    const msg = "🚀 <b>MemVault Update Available: v" + esc(updateInfo.latest_version) + "</b>\n" +
-      "You are running: <code>v" + esc(updateInfo.current_version) + "</code>\n\n" +
+    const msg = "🚀 <b>MemVault Update Available</b>\n" +
+      "<b>You are using:</b> <code>v" + esc(updateInfo.current_version) + "</code>\n" +
+      "<b>Newly published:</b> <code>v" + esc(updateInfo.latest_version) + "</code>\n\n" +
       "Update now: <code>agent-memvault update</code>\n" +
       "(or <code>npm install -g agent-memvault@latest</code>)\n" +
       "Restart service: <code>agent-memvault service restart</code>";
-    await tgSend(cfg, { chat_id: cfg.chatId, text: msg, parse_mode: "HTML" });
+    await tgSend(cfg, {
+      chat_id: cfg.chatId,
+      text: msg,
+      parse_mode: "HTML",
+      notify_version: updateInfo.latest_version
+    });
     await setSetting(db, "last_notified_npm_version", updateInfo.latest_version);
     return true;
   } catch (e) { console.error("tgNotifyUpdateAvailable", String(e)); return false; }

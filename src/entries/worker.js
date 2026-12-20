@@ -1,6 +1,9 @@
 // Cloudflare Workers entrypoint (fetch + scheduled cron).
 import { nowIso, json, rpcError, ph, bindAll } from "../utils.js";
+import { SERVER } from "../config.js";
 import { deleteEntryVectors } from "../core/vectors.js";
+import { checkForUpdate } from "../core/updates.js";
+import { tgNotifyUpdateAvailable } from "../telegram/bot.js";
 import { adminAudit, runR2Backup } from "../api/admin.js";
 import { route } from "../router.js";
 
@@ -28,6 +31,10 @@ export default {
       if (env.BACKUP_BUCKET) {
         const res = await runR2Backup(env, db);
         await adminAudit(db, "scheduled_backup", res.key, res.entries + " entries");
+      }
+      const upd = await checkForUpdate(db, SERVER.version);
+      if (upd && upd.update_available) {
+        await tgNotifyUpdateAvailable(db, env, upd);
       }
     } catch (e) {
       console.error("scheduled error", e && e.stack ? e.stack : String(e));

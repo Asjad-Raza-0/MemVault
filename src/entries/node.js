@@ -112,6 +112,37 @@ function createLocalBackupStore(backupDir, maxKeep = 14) {
   };
 }
 
+let lastPrintedUpdateVer = "";
+function printServerUpdateBanner(info) {
+  if (!info || !info.update_available || !info.latest_version) return;
+  if (lastPrintedUpdateVer === info.latest_version) return;
+  lastPrintedUpdateVer = info.latest_version;
+  console.log("");
+  console.log("  ┌──────────────────────────────────────────────────────────");
+  console.log("  │ MemVault Update Available");
+  console.log(`  │ You are using:   v${info.current_version}`);
+  console.log(`  │ Newly published: v${info.latest_version}`);
+  console.log("  │ Update now:      agent-memvault update");
+  console.log("  │ Or via npm:      npm install -g agent-memvault@latest");
+  console.log("  └──────────────────────────────────────────────────────────");
+  console.log("");
+}
+
+async function runUpdatePoll(db, env, opts = {}) {
+  if (opts.enableUpdateCheck === false || process.env.CI) return;
+  try {
+    const info = await checkForUpdate(db, SERVER.version);
+    if (info.update_available) {
+      printServerUpdateBanner(info);
+      if (opts.enableTelegram !== false) {
+        await tgNotifyUpdateAvailable(db, env, info);
+      }
+    }
+  } catch (e) {
+    console.error("update poll error", String(e));
+  }
+}
+
 async function runMaintenance(db, env, opts = {}) {
   const ts = nowIso();
   try {
@@ -130,12 +161,7 @@ async function runMaintenance(db, env, opts = {}) {
         await env.LOCAL_BACKUPS.save(db);
       }
     }
-    if (opts.enableUpdateCheck !== false && !process.env.CI) {
-      const info = await checkForUpdate(db, SERVER.version);
-      if (info.update_available && opts.enableTelegram !== false) {
-        await tgNotifyUpdateAvailable(db, env, info);
-      }
-    }
+    await runUpdatePoll(db, env, opts);
   } catch (e) {
     console.error("maintenance error", String(e));
   }
@@ -187,6 +213,10 @@ export async function startNodeServer(opts = {}) {
   const stopTelegram = opts.enableTelegram === false ? () => {} : startTelegramLoop(env);
   const maintTimer = setInterval(() => runMaintenance(db, env, opts), 6 * 3600 * 1000);
   if (maintTimer.unref) maintTimer.unref();
+  const updateTimer = (opts.enableUpdateCheck === false || process.env.CI)
+    ? null
+    : setInterval(() => runUpdatePoll(db, env, opts), 15 * 60 * 1000);
+  if (updateTimer && updateTimer.unref) updateTimer.unref();
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -212,16 +242,7 @@ export async function startNodeServer(opts = {}) {
     exec.waitUntil(tgNotifyLifecycle(db, env, "started", `Listening at ${url} (tool profile: ${toolsProfile})`));
   }
   if (opts.enableUpdateCheck !== false && !process.env.CI) {
-    exec.waitUntil(
-      checkForUpdate(db, SERVER.version)
-        .then((info) => {
-          if (info.update_available) {
-            console.log(`  Update available: v${info.latest_version} (you have v${SERVER.version}) — run \`agent-memvault update\``);
-            if (opts.enableTelegram !== false) return tgNotifyUpdateAvailable(db, env, info);
-          }
-        })
-        .catch(() => {})
-    );
+    exec.waitUntil(runUpdatePoll(db, env, opts));
   }
 
   return {
@@ -240,6 +261,7 @@ export async function startNodeServer(opts = {}) {
       }
       stopTelegram();
       clearInterval(maintTimer);
+      if (updateTimer) clearInterval(updateTimer);
       await new Promise((r) => server.close(() => r()));
       await Promise.allSettled([...pendingBg]);
       db.close();

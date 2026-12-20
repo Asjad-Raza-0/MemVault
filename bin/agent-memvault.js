@@ -45,13 +45,15 @@ function compareSemverLocal(a, b) {
   return 0;
 }
 
+const CLI_UPDATE_TTL_MS = 15 * 60 * 1000;
+
 async function checkCliUpdate({ force = false } = {}) {
   const current = getCliVersion();
   if (process.env.CI && !force) return { current, latest: "", updateAvailable: false };
   try {
     if (!force && existsSync(updateCheckFile)) {
       const cached = JSON.parse(readFileSync(updateCheckFile, "utf8"));
-      if (cached && cached.latest && (Date.now() - Date.parse(cached.checked_at || "")) < 6 * 3600 * 1000) {
+      if (cached && cached.latest && (Date.now() - Date.parse(cached.checked_at || "")) < CLI_UPDATE_TTL_MS) {
         return { current, latest: cached.latest, updateAvailable: compareSemverLocal(cached.latest, current) > 0 };
       }
     }
@@ -73,6 +75,26 @@ async function checkCliUpdate({ force = false } = {}) {
   } catch {
     return { current, latest: "", updateAvailable: false };
   }
+}
+
+function printUpdateNotice(upd, { stderr = false } = {}) {
+  if (!upd || !upd.updateAvailable || !upd.latest) return;
+  const write = (line) => (stderr ? process.stderr.write(line + "\n") : console.log(line));
+  write("");
+  write("  ┌──────────────────────────────────────────────────────────");
+  write("  │ MemVault Update Available");
+  write(`  │ You are using:   v${upd.current}`);
+  write(`  │ Newly published: v${upd.latest}`);
+  write("  │ Update now:      agent-memvault update");
+  write("  │ Or via npm:      npm install -g agent-memvault@latest");
+  write("  └──────────────────────────────────────────────────────────");
+  write("");
+}
+
+async function checkAndPrintUpdateNotice({ stderr = false } = {}) {
+  const upd = await checkCliUpdate();
+  if (upd.updateAvailable) printUpdateNotice(upd, { stderr });
+  return upd;
 }
 
 function strFlag(val, fallback = "") {
@@ -108,6 +130,8 @@ function parseArgs(argv) {
       }
     } else if (a === "-h") {
       flags.help = true;
+    } else if (a === "-v" || a === "-V") {
+      flags.version = true;
     } else if (a === "-d") {
       flags.daemon = true;
     } else if (a === "-p" && argv[i + 1]) {
@@ -466,6 +490,7 @@ async function cmdStart(flags) {
     console.log(`  Tip:          Retrieve token anytime with \`agent-memvault token\`.`);
     console.log(`  Tip:          Run \`agent-memvault service install\` to auto-start on login.`);
     console.log("");
+    await checkAndPrintUpdateNotice();
     if (!flags["no-open"] && !process.env.CI) openBrowser(`${res.url}/app`);
     return;
   }
@@ -605,6 +630,7 @@ async function cmdService(actionRaw, flags) {
     console.log(res.alreadyRunning
       ? `✓ MemVault is already running at ${res.url}/app`
       : `✓ Started MemVault daemon (PID ${res.pid}) at ${res.url}/app (logs: ${logFile})`);
+    await checkAndPrintUpdateNotice();
     return;
   }
 
@@ -619,6 +645,7 @@ async function cmdService(actionRaw, flags) {
     await stopDaemon();
     const res = await spawnDaemon(flags);
     console.log(`✓ Restarted MemVault daemon (PID ${res.pid}) at ${res.url}/app`);
+    await checkAndPrintUpdateNotice();
     return;
   }
 
@@ -638,10 +665,7 @@ async function cmdService(actionRaw, flags) {
   console.log(`  Background PID:      ${pid ? `${pid} (${alive ? "alive" : "stale"})` : "(none)"}`);
   console.log(`  Live server:         ${health ? `ONLINE (v${health.version}) at ${baseUrl}` : `OFFLINE at ${baseUrl}`}`);
   console.log("  Log file:            " + logFile);
-  const upd = await checkCliUpdate();
-  if (upd.updateAvailable) {
-    console.log(`\n  Update available: v${upd.latest} (you have v${upd.current}) — run \`agent-memvault update\``);
-  }
+  await checkAndPrintUpdateNotice();
   if (!installed) console.log("\n  Tip: Run `agent-memvault service install` to auto-start silently at login.");
   else if (!health) console.log("\n  Tip: Run `agent-memvault service start` to start it right now.");
   console.log("");
@@ -1087,6 +1111,8 @@ async function cmdStdio(flags) {
   const url = normalizeMcpUrl(strFlag(flags.url, process.env.MEMVAULT_URL || `http://${cfg.host || "127.0.0.1"}:${cfg.port || 3131}/mcp`));
   const token = strFlag(flags.token, process.env.MEMVAULT_TOKEN || cfg.token);
   const autoStart = flags["no-auto-start"] ? false : isLocalUrl(url);
+  // Check for updates asynchronously and print to stderr so JSON-RPC stdout is never corrupted.
+  if (!process.env.CI) checkAndPrintUpdateNotice({ stderr: true }).catch(() => {});
   let targetPort = cfg.port || 3131;
   try {
     const parsed = new URL(url);
@@ -1351,10 +1377,7 @@ async function cmdDoctor(flags) {
     process.exit(1);
   }
   console.log("  All checks passed! MemVault is healthy and ready.");
-  const upd = await checkCliUpdate();
-  if (upd.updateAvailable) {
-    console.log(`  Update available: v${upd.latest} (you have v${upd.current}) — run \`agent-memvault update\``);
-  }
+  await checkAndPrintUpdateNotice();
   console.log("");
 }
 
@@ -1363,6 +1386,9 @@ const cmd = (args[0] || "start").toLowerCase();
 
 if (flags.help || cmd === "help") {
   printHelp();
+} else if (flags.version || cmd === "version") {
+  console.log(`agent-memvault v${getCliVersion()}`);
+  checkAndPrintUpdateNotice().catch(() => {});
 } else if (cmd === "start" || cmd === "serve") {
   cmdStart(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "service" || cmd === "daemon") {
@@ -1371,14 +1397,16 @@ if (flags.help || cmd === "help") {
   cmdUpdate(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "connect") {
   cmdConfigure(args[1] || "all", flags, true);
+  checkAndPrintUpdateNotice().catch(() => {});
 } else if (cmd === "configure" || cmd === "config") {
   cmdConfigure(args[1] || "all", flags, false);
+  checkAndPrintUpdateNotice().catch(() => {});
 } else if (cmd === "doctor" || cmd === "check") {
   cmdDoctor(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "stdio") {
   cmdStdio(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "export") {
-  cmdExport(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
+  cmdExport(flags).then(() => checkAndPrintUpdateNotice()).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "token") {
   const cfg = loadOrCreateConfig();
   const host = cfg.host || "127.0.0.1";
@@ -1394,6 +1422,7 @@ if (flags.help || cmd === "help") {
     console.log("");
     console.log("Tip: For scripting use `agent-memvault token --raw`.");
     console.log("Tip: For least-privilege agent access, mint a scoped `amk_` key in Dashboard -> Access -> New key.");
+    checkAndPrintUpdateNotice().catch(() => {});
   }
 } else if (cmd === "deploy") {
   cmdDeploy().catch((e) => { console.error(e.message || e); process.exit(1); });
