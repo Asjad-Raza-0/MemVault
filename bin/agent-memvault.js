@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, openSync, closeSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import readline from "node:readline";
@@ -73,6 +73,19 @@ async function checkCliUpdate({ force = false } = {}) {
   } catch {
     return { current, latest: "", updateAvailable: false };
   }
+}
+
+function strFlag(val, fallback = "") {
+  return typeof val === "string" && val.trim() ? val.trim() : fallback;
+}
+
+function portFlag(val, fallback = 3131) {
+  if (val === undefined || val === null || val === "" || val === true) return fallback;
+  const n = Number(val);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) {
+    throw new Error(`Invalid port "${val}". Use an integer between 1 and 65535.`);
+  }
+  return n;
 }
 
 function parseArgs(argv) {
@@ -228,8 +241,8 @@ function readLogTail(lines = 40) {
 
 async function spawnDaemon(flags = {}) {
   const cfg = loadOrCreateConfig();
-  const port = Number(flags.port || process.env.PORT || cfg.port || 3131);
-  const host = String(flags.host || process.env.HOST || cfg.host || "127.0.0.1");
+  const port = portFlag(flags.port ?? process.env.PORT ?? cfg.port, 3131);
+  const host = strFlag(flags.host, process.env.HOST || cfg.host || "127.0.0.1");
   const connectHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
   const baseUrl = `http://${connectHost}:${port}`;
 
@@ -396,7 +409,7 @@ Usage:
   agent-memvault deploy                     Guided deploy to YOUR own free Cloudflare account
   agent-memvault doctor [opts]              Run self-check (health, MCP, tools, Telegram, optional --write-test)
   agent-memvault stdio --url <U> --token <T>  Bridge stdio MCP clients (auto-starts local daemon!)
-  agent-memvault token                      Print local owner token & config path
+  agent-memvault token [--raw]              Print local owner token, URL & config path
   agent-memvault export [--out file.json]   Export local SQLite vault to JSON
 
 Clients (for connect / configure):
@@ -423,23 +436,24 @@ Start options:
 
 async function cmdStart(flags) {
   const cfg = loadOrCreateConfig();
-  const port = Number(flags.port || process.env.PORT || cfg.port || 3131);
-  const host = String(flags.host || process.env.HOST || cfg.host || "127.0.0.1");
+  const port = portFlag(flags.port ?? process.env.PORT ?? cfg.port, 3131);
+  const host = strFlag(flags.host, process.env.HOST || cfg.host || "127.0.0.1");
   const connectHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
-  const dbPath = String(flags.db || process.env.DB_PATH || cfg.dbPath || resolve(homeDir, "memvault.db"));
-  const token = String(flags.token || process.env.MEMORY_TOKEN || cfg.token);
-  const relayUrl = String(flags.relay || process.env.TELEGRAM_RELAY_URL || cfg.relayUrl || "");
-  const rawTools = String(flags.tools || process.env.MEMVAULT_TOOLS || cfg.tools || "full").toLowerCase();
+  const dbPath = strFlag(flags.db, process.env.DB_PATH || cfg.dbPath || resolve(homeDir, "memvault.db"));
+  const tokenOverride = strFlag(flags.token, process.env.MEMORY_TOKEN || "");
+  const token = tokenOverride || cfg.token;
+  const relayUrl = strFlag(flags.relay, process.env.TELEGRAM_RELAY_URL || cfg.relayUrl || "");
+  const rawTools = strFlag(flags.tools, process.env.MEMVAULT_TOOLS || cfg.tools || "full").toLowerCase();
   const toolsProfile = rawTools === "core" ? "core" : "full";
 
   if (flags.daemon) {
     const res = await spawnDaemon({
       port,
       host,
-      db: flags.db || process.env.DB_PATH ? dbPath : undefined,
-      relay: flags.relay || process.env.TELEGRAM_RELAY_URL ? relayUrl : undefined,
-      tools: flags.tools || process.env.MEMVAULT_TOOLS ? toolsProfile : undefined,
-      token: flags.token || process.env.MEMORY_TOKEN ? token : undefined
+      db: strFlag(flags.db) || process.env.DB_PATH ? dbPath : undefined,
+      relay: strFlag(flags.relay) || process.env.TELEGRAM_RELAY_URL ? relayUrl : undefined,
+      tools: strFlag(flags.tools) || process.env.MEMVAULT_TOOLS ? toolsProfile : undefined,
+      token: tokenOverride || undefined
     });
     console.log("");
     console.log(res.alreadyRunning
@@ -447,7 +461,9 @@ async function cmdStart(flags) {
       : `  MemVault started in the background (PID ${res.pid})`);
     console.log(`  Dashboard:    ${res.url}/app`);
     console.log(`  MCP Endpoint: ${res.url}/mcp`);
+    console.log(`  Owner Token:  ${token}${tokenOverride ? " (from --token / MEMORY_TOKEN)" : " (stored in " + cfgFile + ")"}`);
     console.log(`  Logs:         ${logFile}`);
+    console.log(`  Tip:          Retrieve token anytime with \`agent-memvault token\`.`);
     console.log(`  Tip:          Run \`agent-memvault service install\` to auto-start on login.`);
     console.log("");
     if (!flags["no-open"] && !process.env.CI) openBrowser(`${res.url}/app`);
@@ -456,7 +472,7 @@ async function cmdStart(flags) {
 
   const distNode = resolve(pkgRoot, "dist/node.js");
   const modPath = existsSync(distNode) ? distNode : resolve(pkgRoot, "src/entries/node.js");
-  const { startNodeServer } = await import(`file://${modPath.replace(/\\/g, "/")}`);
+  const { startNodeServer } = await import(pathToFileURL(modPath).href);
 
   let srv;
   try {
@@ -490,7 +506,7 @@ async function cmdStart(flags) {
   console.log(`  MCP Endpoint: ${srv.url}/mcp`);
   console.log(`  Tool Profile: ${toolsProfile}${toolsProfile === "core" ? " (11 essential tools)" : " (all tools)"}`);
   console.log(`  Database:     ${dbPath}`);
-  console.log(`  Owner Token:  ${token}`);
+  console.log(`  Owner Token:  ${token}${tokenOverride ? " (from --token / MEMORY_TOKEN)" : ""}`);
   console.log(`  Config File:  ${cfgFile}`);
   if (srv.appliedMigrations.length) {
     console.log(`  Migrations:   applied ${srv.appliedMigrations.join(", ")}`);
@@ -531,8 +547,8 @@ async function cmdStart(flags) {
 async function cmdService(actionRaw, flags) {
   const action = String(actionRaw || "status").toLowerCase();
   const cfg = loadOrCreateConfig();
-  const port = Number(flags.port || process.env.PORT || cfg.port || 3131);
-  const host = String(flags.host || process.env.HOST || cfg.host || "127.0.0.1");
+  const port = portFlag(flags.port ?? process.env.PORT ?? cfg.port, 3131);
+  const host = strFlag(flags.host, process.env.HOST || cfg.host || "127.0.0.1");
   const baseUrl = `http://${host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host}:${port}`;
   const spec = getServiceSpec();
 
@@ -708,14 +724,16 @@ function escapeRegExp(s) {
 function upsertTomlSection(filePath, sectionName, lines) {
   const header = `[${sectionName}]`;
   const block = [header, ...lines].join("\n");
-  let content = existsSync(filePath) ? readFileSync(filePath, "utf8") : "";
+  let content = existsSync(filePath) ? readFileSync(filePath, "utf8").replace(/\r\n/g, "\n") : "";
   const re = new RegExp(`^\\[${escapeRegExp(sectionName)}\\][\\s\\S]*?(?=^\\[[^\\]]+\\]|$(?![\\s\\S]))`, "m");
   if (re.test(content)) {
-    content = content.replace(re, block + "\n\n");
+    content = content.replace(re, (m, offset, full) => {
+      const after = full.slice(offset + m.length);
+      return block + (after.startsWith("[") ? "\n\n" : "\n");
+    });
   } else {
-    if (content.length && !content.endsWith("\n")) content += "\n";
-    if (content.length && !content.endsWith("\n\n")) content += "\n";
-    content += block + "\n";
+    content = content.replace(/\n+$/, "");
+    content = content ? `${content}\n\n${block}\n` : `${block}\n`;
   }
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, content, "utf8");
@@ -748,7 +766,18 @@ function normalizeClient(raw) {
 }
 
 function normalizeMcpUrl(raw) {
-  return String(raw || "").trim().replace(/\/+$/, "");
+  const cleaned = String(raw || "").trim().replace(/\/+$/, "");
+  if (!cleaned) return cleaned;
+  try {
+    const u = new URL(cleaned);
+    if (!u.pathname || u.pathname === "/") {
+      u.pathname = "/mcp";
+      return u.toString().replace(/\/+$/, "");
+    }
+    return cleaned;
+  } catch {
+    return cleaned;
+  }
 }
 
 function stdioLauncher(url, token) {
@@ -896,6 +925,7 @@ function buildClientSpec(client, name, url, token, viaStdio = false) {
       cliBin: "code",
       cliArgs: ["--add-mcp", payload],
       oneLiner: `code --add-mcp '${payload}'`,
+      note: process.platform === "win32" ? "In Windows CMD (not PowerShell), wrap JSON in double quotes and escape inner quotes as \\\"." : undefined,
       verify: "Open Command Palette → MCP: List Servers"
     };
   }
@@ -983,9 +1013,10 @@ function applyClient(spec) {
 
 function cmdConfigure(client, flags, forceApply = false) {
   const cfg = loadOrCreateConfig();
-  const url = normalizeMcpUrl(flags.url || `http://${cfg.host || "127.0.0.1"}:${flags.port || cfg.port || 3131}/mcp`);
-  const token = String(flags.token || cfg.token);
-  const name = String(flags.name || "memvault").replace(/[^A-Za-z0-9_-]/g, "") || "memvault";
+  const port = portFlag(flags.port ?? cfg.port, 3131);
+  const url = normalizeMcpUrl(strFlag(flags.url, `http://${cfg.host || "127.0.0.1"}:${port}/mcp`));
+  const token = strFlag(flags.token, cfg.token);
+  const name = strFlag(flags.name, "memvault").replace(/[^A-Za-z0-9_-]/g, "") || "memvault";
   const apply = Boolean(forceApply || flags.apply);
   const viaStdio = Boolean(flags["via-stdio"]);
   const c = normalizeClient(client);
@@ -1053,8 +1084,8 @@ function cmdConfigure(client, flags, forceApply = false) {
 
 async function cmdStdio(flags) {
   const cfg = loadOrCreateConfig();
-  const url = String(flags.url || process.env.MEMVAULT_URL || `http://${cfg.host || "127.0.0.1"}:${cfg.port || 3131}/mcp`);
-  const token = String(flags.token || process.env.MEMVAULT_TOKEN || cfg.token);
+  const url = normalizeMcpUrl(strFlag(flags.url, process.env.MEMVAULT_URL || `http://${cfg.host || "127.0.0.1"}:${cfg.port || 3131}/mcp`));
+  const token = strFlag(flags.token, process.env.MEMVAULT_TOKEN || cfg.token);
   const autoStart = flags["no-auto-start"] ? false : isLocalUrl(url);
   let targetPort = cfg.port || 3131;
   try {
@@ -1132,17 +1163,19 @@ async function cmdStdio(flags) {
 
 async function cmdExport(flags) {
   const cfg = loadOrCreateConfig();
-  const url = String(flags.url || `http://${cfg.host || "127.0.0.1"}:${cfg.port || 3131}/export`);
-  const token = String(flags.token || cfg.token);
+  const port = portFlag(flags.port ?? cfg.port, 3131);
+  const url = strFlag(flags.url, `http://${cfg.host || "127.0.0.1"}:${port}/export`);
+  const token = strFlag(flags.token, cfg.token);
   const resp = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
   if (!resp.ok) {
     console.error(`Export failed (HTTP ${resp.status}). Is MemVault running?`);
     process.exit(1);
   }
   const body = await resp.text();
-  if (flags.out) {
-    writeFileSync(resolve(String(flags.out)), body, "utf8");
-    console.log(`Saved export to ${resolve(String(flags.out))}`);
+  const outPath = strFlag(flags.out);
+  if (outPath) {
+    writeFileSync(resolve(outPath), body, "utf8");
+    console.log(`Saved export to ${resolve(outPath)}`);
   } else {
     process.stdout.write(body + "\n");
   }
@@ -1187,9 +1220,10 @@ async function cmdDeploy() {
 
 async function cmdDoctor(flags) {
   const cfg = loadOrCreateConfig();
-  const baseUrl = String(flags.url || process.env.MEMVAULT_URL || `http://${cfg.host || "127.0.0.1"}:${flags.port || cfg.port || 3131}`).replace(/\/mcp\/?$/i, "").replace(/\/+$/, "");
+  const port = portFlag(flags.port ?? cfg.port, 3131);
+  const baseUrl = strFlag(flags.url, process.env.MEMVAULT_URL || `http://${cfg.host || "127.0.0.1"}:${port}`).replace(/\/mcp\/?$/i, "").replace(/\/+$/, "");
   const mcpUrl = `${baseUrl}/mcp`;
-  const token = String(flags.token || process.env.MEMVAULT_TOKEN || cfg.token);
+  const token = strFlag(flags.token, process.env.MEMVAULT_TOKEN || cfg.token);
   const pass = (label, detail = "") => console.log(`  ✓ ${label}${detail ? ` — ${detail}` : ""}`);
   const warn = (label, detail = "") => console.log(`  ! ${label}${detail ? ` — ${detail}` : ""}`);
   const fail = (label, detail = "") => console.log(`  ✗ ${label}${detail ? ` — ${detail}` : ""}`);
@@ -1347,8 +1381,20 @@ if (flags.help || cmd === "help") {
   cmdExport(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "token") {
   const cfg = loadOrCreateConfig();
-  console.log(`Token:  ${cfg.token}`);
-  console.log(`Config: ${cfgFile}`);
+  const host = cfg.host || "127.0.0.1";
+  const connectHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
+  const mcpUrl = `http://${connectHost}:${cfg.port || 3131}/mcp`;
+  if (flags.raw) {
+    process.stdout.write(cfg.token + "\n");
+  } else {
+    console.log(`Owner Token:  ${cfg.token}`);
+    console.log(`MCP URL:      ${mcpUrl}`);
+    console.log(`Dashboard:    http://${connectHost}:${cfg.port || 3131}/app`);
+    console.log(`Config File:  ${cfgFile}`);
+    console.log("");
+    console.log("Tip: For scripting use `agent-memvault token --raw`.");
+    console.log("Tip: For least-privilege agent access, mint a scoped `amk_` key in Dashboard -> Access -> New key.");
+  }
 } else if (cmd === "deploy") {
   cmdDeploy().catch((e) => { console.error(e.message || e); process.exit(1); });
 } else {

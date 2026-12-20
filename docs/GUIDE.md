@@ -32,7 +32,7 @@ Every time you start a new chat or switch between AI coding tools, the model sta
 | **Tool switching silos** | Claude Code, Cursor, Codex, Antigravity CLI, and OpenCode cannot see each other's context. | Every tool connects to one MCP endpoint and shares the same project slugs and handoffs. |
 | **Token bloat** | Pasting giant transcripts or docs wastes context window and degrades accuracy. | Token-budgeted packs (`minimal` 1,000 → `full` 5,000 tokens) list overflow notes by title only. |
 | **Stale / messy notes** | Markdown files accumulate contradictions and outdated TODOs. | Version snapshots, `supersede_memory`, `merge_memories`, expiry dates, and 90-day stale flags keep notes sharp. |
-| **Accidental leaks** | Pasting configs into notes risks committing secrets or PII. | 11 secret regex blockers reject keys outright; PII detection routes sensitive notes to Review. |
+| **Accidental leaks** | Pasting configs into notes risks committing secrets or PII. | 16 secret regex blockers reject keys outright; PII detection routes sensitive notes to Review. |
 
 ---
 
@@ -79,15 +79,34 @@ Every time you start a new chat or switch between AI coding tools, the model sta
 ### Step 1 — Install and start MemVault
 ```bash
 npm install -g agent-memvault
-agent-memvault
+agent-memvault service install   # background daemon + auto-start on login
 ```
+*(Or run `agent-memvault` in the foreground, or `agent-memvault start -d` for a detached daemon without login auto-start.)*
+
 On first run, MemVault:
 1. Creates `~/.memvault/config.json` (mode `0600`) with a randomly generated **Owner Token** (`mv_...`).
 2. Creates `~/.memvault/memvault.db` and applies SQLite migrations automatically.
 3. Starts the dashboard, MCP endpoint, and local Telegram poller on `http://127.0.0.1:3131`.
-4. Opens `http://127.0.0.1:3131/app` in your browser (disable with `--no-open`).
+4. Print your Owner Token anytime with **`agent-memvault token`** (or **`agent-memvault token --raw`** for scripts/agents).
 
-> Forgot your Owner Token later? Run `agent-memvault token`.
+### Where to get `YOUR_TOKEN`
+| Mode | Token Prefix | How to get it |
+| --- | --- | --- |
+| **Localhost Owner Token** | `mv_...` | `agent-memvault token` (stored in `~/.memvault/config.json`). |
+| **Scoped Agent Key** *(recommended)* | `amk_...` | Open `http://127.0.0.1:3131/app` → **Access → New key** (shown once). |
+| **Cloudflare Workers / Docker** | `mv_...` (≥ 16 chars) | Generate via `node -e "console.log('mv_'+require('crypto').randomBytes(24).toString('base64url'))"` and store as `MEMORY_TOKEN`. |
+| **Claude.ai / ChatGPT / Lovable** | OAuth 2.1 | No token needed — authenticate over HTTPS via OAuth 2.1 + PKCE. |
+
+### Coding-Agent Setup Prompt (optional shortcut)
+Paste this into Claude Code, Antigravity, Codex, OpenCode, Cursor, or Gemini CLI to automate steps 1–5:
+```text
+Set up MemVault (agent-memvault) on my machine and connect this coding tool to it.
+1. Check `node -v` (>= 22.5.0). Install globally if missing: `npm install -g agent-memvault`.
+2. Run `agent-memvault service install` (or `agent-memvault start -d`), then `agent-memvault doctor`.
+3. Read the token safely with `agent-memvault token --raw` (never print, commit, or store it in memory).
+4. Run `agent-memvault connect all` (or configure this tool at http://127.0.0.1:3131/mcp with Authorization: Bearer <TOKEN>).
+5. Verify by calling `whoami` and `get_context` for this repo, and remind me where to create scoped `amk_` keys.
+```
 
 ### Step 2 — Unlock the dashboard
 Paste your Owner Token into the **Unlock workspace** prompt. It stays in that browser tab's `sessionStorage` only.
@@ -165,13 +184,16 @@ You can also override `budget_tokens` (`500`–`8000`) or pass `include_global: 
 | `write` | Direct writes, edits, merges, links, and soft-archiving (global/PII writes still gated for non-owners) |
 | `owner` | Full control including `approve_proposal`, `reject_proposal`, `import_memory`, key management, and permanent deletes |
 
-### Built-in secret blocker
+### Built-in secret blocker (16 patterns)
 MemVault scans titles, contents, tags, and session fields before saving. It rejects:
 - Private keys (`-----BEGIN ... PRIVATE KEY-----`)
-- OpenAI/API keys (`sk-...`), MemVault tokens (`amk_`, `amo_`, `amr_`, `amc_`)
+- OpenAI/API keys (`sk-...`), Stripe live keys (`sk_live_...`, `rk_live_...`)
+- MemVault tokens (`amk_`, `amo_`, `amr_`, `amc_`)
 - GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`)
+- npm tokens (`npm_...`), HuggingFace tokens (`hf_...`), SendGrid API keys (`SG....`)
 - AWS access keys (`AKIA...`), Google API keys (`AIza...`), Slack tokens (`xox...`)
-- JWTs (`eyJ...`), Telegram bot tokens, Bearer tokens, and `api_key/secret/token/password = ...` assignments
+- JWTs (`eyJ...`), Telegram bot tokens, DB URLs with embedded passwords (`postgres://`, `mysql://`, `mongodb://`, `redis://`)
+- Bearer tokens and `api_key/secret/token/password = ...` assignments
 
 ### PII review queue
 When enabled (default on), non-owner writes containing email addresses, phone numbers, SSN-like numbers, or Luhn-valid card numbers are held as `pending` in **Review** instead of going live immediately.

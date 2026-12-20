@@ -578,3 +578,23 @@ test("update checker, direct Telegram update alerts, and local backups API", asy
   });
   assert.equal(trav.status, 404);
 });
+
+test("CLI token --raw, bare flag safety, and bare-origin MCP URL normalization", async (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), "memvault-cli-flags-"));
+  const env = Object.assign({}, process.env, { HOME: dir, USERPROFILE: dir });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const { stdout: fullTok } = await execFileAsync(process.execPath, ["bin/agent-memvault.js", "token"], { env, encoding: "utf8" });
+  assert.match(fullTok, /Owner Token:\s+mv_[A-Za-z0-9_-]{20,}/);
+  assert.match(fullTok, /MCP URL:\s+http:\/\/127\.0\.0\.1:3131\/mcp/);
+
+  const { stdout: rawTok } = await execFileAsync(process.execPath, ["bin/agent-memvault.js", "token", "--raw"], { env, encoding: "utf8" });
+  const tok = rawTok.trim();
+  assert.match(tok, /^mv_[A-Za-z0-9_-]{20,}$/);
+
+  // Bare --token without value must NOT become "true"
+  const { stdout: cfgOut } = await execFileAsync(process.execPath, ["bin/agent-memvault.js", "configure", "claude", "--url", "https://example.workers.dev", "--token"], { env, encoding: "utf8" });
+  assert.match(cfgOut, /https:\/\/example\.workers\.dev\/mcp/);
+  assert.ok(cfgOut.includes(`Bearer ${tok}`), "expected real config token instead of 'true'");
+  assert.ok(!cfgOut.includes("Bearer true"), "bare --token must not turn into 'true'");
+});

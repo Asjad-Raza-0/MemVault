@@ -50,7 +50,7 @@ Modern AI coding assistants suffer from **session amnesia**:
 | **Tool-switching silos.** Context built in Claude Code is invisible to Cursor, Codex, Antigravity CLI, or OpenCode. | **One shared brain.** End work with `save_session` in one tool; pick up immediately in any other connected tool. |
 | **Token bloat.** Re-pasting old transcripts and giant docs wastes context window and slows answers. | **Token-budgeted packs.** Choose `minimal` (1,000), `default` (2,500), `coding` (3,500), `planning` (3,500), or `full` (5,000) tokens — overflow notes appear as titles only. |
 | **Messy, stale notes.** Scattered markdown files accumulate contradictions, duplicates, and outdated TODOs. | **Structured lifecycle.** 11 typed kinds, `supersede_memory`, `merge_memories`, auto-expiry (`expires_in_days`), version snapshots, and 90-day stale detection. |
-| **Accidental secret leaks.** Pasting context into flat files risks committing API keys or personal data. | **Guardrails built in.** Blocks 11 secret patterns outright, flags PII into a Review queue, and supports `redact_memory` across full version history. |
+| **Accidental secret leaks.** Pasting context into flat files risks committing API keys or personal data. | **Guardrails built in.** Blocks 16 secret patterns outright, flags PII into a Review queue, and supports `redact_memory` across full version history. |
 
 ```text
   Claude Code ──┐
@@ -165,11 +165,100 @@ Restart any open AI tool and ask:
 
 ---
 
+## Where to Get `YOUR_TOKEN`
+
+Every native CLI command and remote connection uses one of three auth modes:
+
+| Setup | Token Prefix | How to get or generate it |
+| --- | --- | --- |
+| **Localhost Owner Token** | `mv_...` | Auto-generated on first run and stored in `~/.memvault/config.json` (mode `0600`). Run **`agent-memvault token`** (or **`agent-memvault token --raw`** for scripts/agents). |
+| **Scoped Agent Key** *(recommended)* | `amk_...` | Open `/app` → **Access → New key**, choose per-project grants (`read`, `propose`, or `write`), and copy immediately (shown once). |
+| **Cloudflare Workers / Docker** | `mv_...` (≥ 16 chars) | Generate your own random token with the command below and save it as `MEMORY_TOKEN` (`npx wrangler secret put MEMORY_TOKEN` or Docker env). |
+| **Claude.ai / ChatGPT / Lovable** | OAuth 2.1 | No token required — connect via HTTPS and approve sign-in in `/app` or Telegram. |
+
+```bash
+# Cross-platform generator for Cloudflare Workers / Docker MEMORY_TOKEN
+node -e "console.log('mv_'+require('crypto').randomBytes(24).toString('base64url'))"
+
+# Retrieve your existing local Owner Token (bare value for scripts)
+agent-memvault token --raw
+```
+
+*(Windows PowerShell: `$tok = agent-memvault token --raw`)*
+
+---
+
+## Coding-Agent Setup Prompts
+
+Paste any of these prompts directly into **Claude Code, Antigravity (`agy`), Codex, OpenCode, Cursor, or Gemini CLI** so the agent sets up MemVault safely for you.
+
+<details open>
+<summary><strong>Prompt 1 — Full Local Install &amp; Auto-Connect</strong></summary>
+
+```text
+Set up MemVault (agent-memvault) on my machine and connect this coding tool to it.
+
+Steps:
+1. Check that Node.js >= 22.5.0 is installed (`node -v`).
+2. Install globally if missing: `npm install -g agent-memvault`
+3. Start it persistently so it stays running after closing the terminal:
+   - Run `agent-memvault service install` (auto-start on login), OR `agent-memvault start -d`.
+4. Run `agent-memvault doctor` to verify health, DB, and MCP tools.
+5. Read the local Owner Token safely with `agent-memvault token --raw` (do NOT print or commit it anywhere, and do NOT save it in memory).
+6. Connect this tool (and any other detected tools if helpful) with `agent-memvault connect all`, or configure this tool specifically using URL `http://127.0.0.1:3131/mcp` and header `Authorization: Bearer <TOKEN>`.
+7. Restart/reload MCP if needed, then verify by calling `whoami` and `get_context` for this repo.
+8. Summarize what you connected and remind me where to mint scoped `amk_` keys (`http://127.0.0.1:3131/app` -> Access -> New key).
+```
+
+</details>
+
+<details>
+<summary><strong>Prompt 2 — Connect to an Existing Remote / Cloudflare Server</strong></summary>
+
+```text
+Connect this coding tool to my existing MemVault MCP server.
+
+Server URL: https://YOUR-WORKER.workers.dev/mcp
+Server name: memvault
+Token: Ask me to provide my scoped `amk_` key (from /app -> Access -> New key) or my MEMORY_TOKEN.
+
+Steps:
+1. Confirm the server URL ends with `/mcp` and reaches `/health` over HTTPS.
+2. Ask me for the token if I have not supplied it yet. Never invent a token.
+3. Configure this tool with HTTP transport and header `Authorization: Bearer <TOKEN>` (or run `agent-memvault connect <client> --url <URL> --token <TOKEN>`).
+4. Do NOT echo, log, commit, or store the token in memory notes or repository files.
+5. Verify by calling `whoami` and `get_context` for this repository. Report any permission limits shown by `whoami`.
+```
+
+</details>
+
+<details>
+<summary><strong>Prompt 3 — Deploy Free to Your Own Cloudflare Workers Account</strong></summary>
+
+```text
+Deploy MemVault to my own free Cloudflare Workers account so I can access it 24/7 and connect Claude.ai / ChatGPT / Lovable via OAuth 2.1.
+
+Steps:
+1. Clone or open the MemVault repo (`https://github.com/Asjad-Raza-0/MemVault`) and run `npm install`.
+2. Verify Cloudflare authentication with `npx wrangler whoami` (if not logged in, ask me to run `npx wrangler login`).
+3. Create a D1 database: `npx wrangler d1 create agent-memvault-db`
+4. Copy `wrangler.toml.example` to `wrangler.toml` and insert the returned `database_id` (never commit `wrangler.toml`).
+5. Run `npm run build` and apply migrations: `npx wrangler d1 migrations apply agent-memvault-db --remote`
+6. Generate a random owner token prefixed with `mv_` (>= 24 bytes) and tell me how to run `npx wrangler secret put MEMORY_TOKEN` without committing or logging it.
+7. Run `npx wrangler deploy`, check `/health`, and print the final `https://<worker>.workers.dev/mcp` URL plus OAuth setup notes for web apps.
+```
+
+</details>
+
+> Want your agents to follow the `get_context` → `remember` → `save_session` loop automatically? Copy [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) into `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/memvault.md`.
+
+---
+
 ## Tool-by-Tool Integration Quickstarts
 
 In every native command below:
 - Replace `YOUR_URL` with `http://127.0.0.1:3131/mcp` (local) or `https://YOUR-WORKER.workers.dev/mcp` (Cloudflare Workers).
-- Replace `YOUR_TOKEN` with your Owner Token or a scoped `amk_` key.
+- Replace `YOUR_TOKEN` with your Owner Token (`mv_...`) or a scoped `amk_` key (see [Where to Get `YOUR_TOKEN`](#where-to-get-your_token)).
 - Run **`agent-memvault configure all`** anytime to print every command **pre-filled with your real local token**.
 
 > **Remote URL or scoped key with auto-connect:**
@@ -244,9 +333,10 @@ gemini mcp list
 # Recommended (auto-connect)
 agent-memvault connect vscode
 
-# Native CLI (bash/zsh)
+# Native CLI (bash/zsh/PowerShell)
 code --add-mcp '{"name":"memvault","type":"http","url":"YOUR_URL","headers":{"Authorization":"Bearer YOUR_TOKEN"}}'
 
+# Windows CMD: wrap JSON in double quotes and escape inner quotes as \"
 # Verify: Command Palette -> "MCP: List Servers"
 ```
 
@@ -357,7 +447,7 @@ MEMORY_TOKEN=your-strong-random-token-here docker compose up -d
 | `agent-memvault stdio --url U --token T` | Bridge stdio-only MCP clients to an HTTP MemVault endpoint (automatically wakes local daemon unless `--no-auto-start`). |
 | `agent-memvault deploy` | Guided deployment walkthrough for your own free Cloudflare account. |
 | `agent-memvault export --out file.json` | Export your local SQLite vault to a portable JSON file. |
-| `agent-memvault token` | Print your local Owner Token and `~/.memvault/config.json` path. |
+| `agent-memvault token [--raw]` | Print your local Owner Token (`mv_...`), MCP URL, Dashboard URL, and `~/.memvault/config.json` path (`--raw` prints only the token for scripts/agents). |
 
 ---
 

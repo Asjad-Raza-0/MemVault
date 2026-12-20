@@ -1,44 +1,46 @@
-// Embedded MemVault web workspace UI (Archive Slate design system).
+// Embedded MemVault web workspace UI (Warm Research Journal design system).
 // ---------- web UI: Access login, CSRF, shell ----------
 const UI_HTML = `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232A9D8F' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 3 4 7.5v9L12 21l8-4.5v-9L12 3z'/%3E%3Cpath d='M4 7.5 12 12l8-4.5M12 12v9'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B45338' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 3 4 7.5v9L12 21l8-4.5v-9L12 3z'/%3E%3Cpath d='M4 7.5 12 12l8-4.5M12 12v9'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
 <title>MemVault</title>
+<script nonce="__N__">(function(){try{var m=localStorage.getItem('mv_theme')||'light';var r=m==='system'?(window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):m;document.documentElement.setAttribute('data-theme',r==='dark'?'dark':'light');}catch(e){}})();</script>
 <style nonce="__N__">
-:root,[data-theme="dark"]{
-  --bg:#0E1318;--surface:#141B22;--surface-2:#1B242D;--surface-3:#222D38;
-  --border:#26323E;--border-hi:#394A5C;
-  --fg:#E6EDF3;--muted:#9FB0C0;--subtle:#8496A8;
-  --acc:#2A9D8F;--acc-hi:#45C0B2;--acc-ink:#071A18;--acc-soft:rgba(42,157,143,.14);--acc-ring:rgba(69,192,178,.38);
-  --ok:#34B888;--ok-soft:rgba(52,184,136,.13);
-  --warn:#E0A030;--warn-soft:rgba(224,160,48,.13);
-  --bad:#E56060;--bad-soft:rgba(229,96,96,.13);
-  --grid:rgba(230,237,243,.045);
-  --scrim:rgba(7,11,15,.68);
-  --r-sm:6px;--r-md:10px;--r-pill:999px;
-  --font:"IBM Plex Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
-  --mono:"IBM Plex Mono",ui-monospace,"Cascadia Code","SFMono-Regular",Menlo,Consolas,monospace;
+:root,[data-theme="light"]{
+  --bg:#FAF9F6;--surface:#F3F0E9;--surface-2:#EAE5DB;--surface-3:#DFD9CD;
+  --border:#D6CFC2;--border-hi:#B5AC9D;
+  --fg:#141413;--muted:#4E4A43;--subtle:#6B655C;
+  --acc:#B45338;--acc-hi:#9A432B;--acc-ink:#FAF9F6;--acc-soft:rgba(180,83,56,.10);--acc-ring:rgba(180,83,56,.30);
+  --ok:#2E6A4F;--ok-soft:rgba(46,106,79,.11);
+  --warn:#9A5D14;--warn-soft:rgba(154,93,20,.11);
+  --bad:#A63232;--bad-soft:rgba(166,50,50,.10);
+  --grid:rgba(20,20,19,.07);
+  --scrim:rgba(20,20,19,.46);
+  --r-sm:2px;--r-md:2px;--r-pill:999px;
+  --font:"DM Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --font-serif:"Newsreader",Georgia,"Times New Roman",serif;
+  --mono:"JetBrains Mono",ui-monospace,"Cascadia Code","SFMono-Regular",Menlo,Consolas,monospace;
   --ease:cubic-bezier(0.23,1,0.32,1);
-  color-scheme:dark;
-}
-[data-theme="light"]{
-  --bg:#F5F7F9;--surface:#FFFFFF;--surface-2:#ECEFF2;--surface-3:#E1E6EB;
-  --border:#D5DCE3;--border-hi:#B5C0CC;
-  --fg:#141C24;--muted:#4A5866;--subtle:#5E6D7C;
-  --acc:#0F766E;--acc-hi:#0B5D57;--acc-ink:#FFFFFF;--acc-soft:rgba(15,118,110,.10);--acc-ring:rgba(15,118,110,.30);
-  --ok:#0B7A57;--ok-soft:rgba(11,122,87,.10);
-  --warn:#9A5B0A;--warn-soft:rgba(154,91,10,.10);
-  --bad:#B42318;--bad-soft:rgba(180,35,24,.09);
-  --grid:rgba(20,28,36,.055);
-  --scrim:rgba(20,28,36,.42);
   color-scheme:light;
+}
+[data-theme="dark"]{
+  --bg:#141413;--surface:#1C1B19;--surface-2:#252320;--surface-3:#2F2C28;
+  --border:#322F2B;--border-hi:#4B463F;
+  --fg:#F2EFE9;--muted:#BDB7AC;--subtle:#9A9387;
+  --acc:#D97757;--acc-hi:#E69174;--acc-ink:#141413;--acc-soft:rgba(217,119,87,.14);--acc-ring:rgba(217,119,87,.38);
+  --ok:#65B58B;--ok-soft:rgba(101,181,139,.13);
+  --warn:#E0A352;--warn-soft:rgba(224,163,82,.13);
+  --bad:#E06B6B;--bad-soft:rgba(224,107,107,.13);
+  --grid:rgba(242,239,233,.06);
+  --scrim:rgba(0,0,0,.68);
+  color-scheme:dark;
 }
 *,*::before,*::after{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -65,7 +67,7 @@ aside{
   grid-row:1/3;background:var(--surface);border-right:1px solid var(--border);
   display:flex;flex-direction:column;min-height:0;padding:14px 12px 12px;gap:18px;
 }
-.brand{display:flex;align-items:center;gap:10px;padding:4px 8px;color:var(--fg);font-weight:600;font-size:14.5px;letter-spacing:-0.015em}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px;color:var(--fg);font-family:var(--font-serif);font-weight:600;font-size:18px;letter-spacing:-0.02em}
 .brand svg{width:20px;height:20px;color:var(--acc-hi);flex:0 0 auto}
 .brand-ver{margin-left:auto;font-size:12px;font-weight:500;color:var(--subtle);font-variant-numeric:tabular-nums}
 nav{display:flex;flex-direction:column;gap:2px;flex:1;overflow-y:auto}
@@ -93,9 +95,9 @@ header{
   background:var(--surface);border-bottom:1px solid var(--border);
   display:flex;align-items:center;gap:8px;padding:0 20px;min-width:0;
 }
-.header-brand{display:none;align-items:center;gap:8px;font-weight:600;color:var(--fg)}
-.header-brand svg{width:18px;height:18px;color:var(--acc-hi)}
-.page-title{font-size:15px;font-weight:600;letter-spacing:-0.015em;margin:0 auto 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.header-brand{display:none;align-items:center;gap:8px;font-family:var(--font-serif);font-weight:600;font-size:17px;color:var(--fg)}
+.header-brand svg{width:18px;height:18px;color:var(--acc)}
+.page-title{font-family:var(--font-serif);font-size:20px;font-weight:500;letter-spacing:-0.02em;margin:0 auto 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .search-trigger{
   display:inline-flex;align-items:center;gap:12px;padding:0 10px 0 11px;min-height:34px;
   border-radius:var(--r-sm);border:1px solid var(--border);background:var(--bg);
@@ -107,10 +109,10 @@ header{
 .kbd{font-family:var(--font);font-size:11.5px;font-weight:500;color:var(--subtle);border:1px solid var(--border);border-radius:4px;padding:1px 5px;background:var(--surface)}
 
 main{position:relative;overflow-y:auto;overflow-x:hidden;min-height:0;min-width:0;outline:none}
-.page{padding:24px 28px 40px;max-width:1180px;margin:0 auto}
+.page{padding:24px 28px 40px;max-width:1180px;margin:0 auto;min-width:0}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
 .page-head p{margin:3px 0 0;color:var(--muted);font-size:13.5px;max-width:66ch}
-.page-head h2{margin:0;font-size:18px;font-weight:600;letter-spacing:-0.02em}
+.page-head h2{margin:0;font-family:var(--font-serif);font-size:24px;font-weight:500;letter-spacing:-0.02em}
 
 /* Controls */
 button,select,input,textarea{
@@ -126,8 +128,8 @@ button{
 button:hover:not(:disabled){background:var(--surface-2);border-color:var(--border-hi)}
 button:active:not(:disabled){transform:scale(0.985)}
 button:disabled{opacity:.5;cursor:not-allowed}
-button.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
-button.primary:hover:not(:disabled){background:var(--acc-hi);border-color:var(--acc-hi)}
+button.primary{background:var(--fg);border-color:var(--fg);color:var(--bg);font-weight:600;border-radius:0 0 6px 6px}
+button.primary:hover:not(:disabled){background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
 button.danger{color:var(--bad);border-color:var(--border)}
 button.danger:hover:not(:disabled){background:var(--bad-soft);border-color:var(--bad)}
 button.danger-solid{background:var(--bad);border-color:var(--bad);color:#FFFFFF;font-weight:600}
@@ -151,12 +153,12 @@ label.field-label{display:block;font-size:12.5px;font-weight:500;color:var(--mut
 label.check-row{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--fg);cursor:pointer}
 
 /* Structural panels & surfaces */
-.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:18px 20px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:18px 20px;min-width:0}
 .panel + .panel{margin-top:16px}
 .panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
-.panel-head h3{margin:0;font-size:14.5px;font-weight:600;letter-spacing:-0.01em}
+.panel-head h3{margin:0;font-family:var(--font-serif);font-size:17px;font-weight:500;letter-spacing:-0.015em}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:26px 0 12px;flex-wrap:wrap}
-.section-head h3{margin:0;font-size:14.5px;font-weight:600;letter-spacing:-0.01em}
+.section-head h3{margin:0;font-family:var(--font-serif);font-size:18px;font-weight:500;letter-spacing:-0.015em}
 
 /* Metrics band (single hairline-divided strip, not 4 heavy floating boxes) */
 .metrics{
@@ -168,25 +170,26 @@ label.check-row{display:flex;align-items:center;gap:8px;font-size:13.5px;color:v
 .metric:last-child{border-right:0}
 button.metric:hover{background:var(--surface-2)}
 .metric-label{font-size:12.5px;color:var(--muted);font-weight:500}
-.metric-val{font-size:26px;font-weight:600;letter-spacing:-0.025em;line-height:1.15;margin:6px 0 4px;font-variant-numeric:tabular-nums;color:var(--fg)}
+.metric-val{font-family:var(--font-serif);font-size:30px;font-weight:500;letter-spacing:-0.025em;line-height:1.12;margin:6px 0 4px;font-variant-numeric:tabular-nums;color:var(--fg)}
 .metric-val.warn{color:var(--warn)}
 .metric-sub{font-size:12.5px;color:var(--subtle)}
 
 .cols-2{display:grid;grid-template-columns:1.15fr .85fr;gap:16px;align-items:start}
+.cols-2 > *,.cols-equal > *,.cols-3 > *{min-width:0}
 .cols-equal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .cols-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .stack{display:flex;flex-direction:column;gap:10px}
 .toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.toolbar .grow{flex:1;min-width:200px}
+.toolbar .grow{flex:1;min-width:min(200px,100%)}
 .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .split{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .meta-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--subtle)}
 
 /* Segmented tabs */
-.tabs{display:inline-flex;align-items:center;gap:2px;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm);padding:2px;flex-wrap:wrap}
-.tabs button{border:0;min-height:28px;padding:3px 10px;border-radius:4px;font-size:12.5px;color:var(--muted);font-weight:500}
+.tabs{display:flex;align-items:center;gap:2px;background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:0;flex-wrap:wrap;max-width:100%}
+.tabs button{border:0;border-bottom:2px solid transparent;margin-bottom:-1px;min-height:30px;padding:4px 10px;border-radius:0;font-size:12.5px;color:var(--muted);font-weight:500}
 .tabs button:hover{color:var(--fg);background:transparent}
-.tabs button[aria-selected="true"]{background:var(--surface-2);color:var(--fg);font-weight:600}
+.tabs button[aria-selected="true"]{background:var(--surface-2);color:var(--fg);font-weight:600;border-bottom-color:var(--acc)}
 
 /* Tags / status indicators (minimal, calm, no rainbow pill soup) */
 .tag{
@@ -384,9 +387,11 @@ pre.code{
 
 /* Login screen */
 .login-shell{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
-.login-card{width:min(420px,100%);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:28px}
-.login-card h1{margin:14px 0 6px;font-size:20px;font-weight:600;letter-spacing:-0.02em}
+.login-card{width:min(440px,100%);background:var(--surface);border:1px solid var(--border-hi);border-radius:var(--r-md);padding:32px}
+.login-card h1{margin:14px 0 6px;font-family:var(--font-serif);font-size:28px;font-weight:500;letter-spacing:-0.025em}
 .login-card p{margin:0 0 18px;color:var(--muted);font-size:13.5px}
+.login-help{margin-top:16px;padding-top:14px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted);line-height:1.55}
+.login-help code{font-family:var(--mono);font-size:12px;background:var(--surface-2);padding:1px 5px;border-radius:var(--r-sm);color:var(--fg)}
 
 /* Details / History */
 details.hist{margin-top:16px;border-top:1px solid var(--border);padding-top:12px}
@@ -504,16 +509,16 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   const PS = ['active','paused','done','archived'];
   const RELS = ['relates_to','depends_on','supersedes','blocks','derived_from'];
 
-  // Archive Slate harmonious categorical palette for Knowledge Graph nodes only
+  // Warm Research Journal harmonious categorical palette for Knowledge Graph nodes only
   const KIND_COLOR = {
-    profile:'#5C8D89', preference:'#6B9B97', goal:'#2A9D8F', decision:'#4C7A9E',
-    constraint:'#C46A5E', avoid:'#B85D66', gotcha:'#C4934A', lesson:'#A8944C',
-    todo:'#3D9991', fact:'#748899', note:'#8799A8'
+    profile:'#6E6A61', preference:'#84786A', goal:'#B45338', decision:'#3E5C76',
+    constraint:'#9E3A34', avoid:'#8A3D4D', gotcha:'#A86F24', lesson:'#7A743B',
+    todo:'#2E6A4F', fact:'#5C6B73', note:'#7D7569'
   };
   const REL_COLOR = {
-    relates_to:'#64748B', depends_on:'#4C7A9E', supersedes:'#C4934A', blocks:'#C46A5E', derived_from:'#2A9D8F'
+    relates_to:'#7D7569', depends_on:'#3E5C76', supersedes:'#A86F24', blocks:'#9E3A34', derived_from:'#2E6A4F'
   };
-  const PROJ_COLORS = ['#2A9D8F','#4C7A9E','#7B8FA1','#5C8D7E','#9E8758','#6B7FA1','#8E7464','#4B8A82'];
+  const PROJ_COLORS = ['#B45338','#3E5C76','#2E6A4F','#8A6842','#6E5B6B','#536B6E','#945E3D','#5E6850'];
 
   const ICONS = {
     overview:'<rect x="3" y="3" width="7" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/>',
@@ -545,7 +550,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   const S = {
     me: null, projects: [], entries: [], links: [], keys: [], sessions: [],
     pend: { entries: [], sessions: [], approvals: [] }, packs: [], tg: null, stats: null, backups: [], localBackups: [], localBackupDir: '',
-    tab: 'overview', memSub: 'notes', sysSub: 'health', connTab: 'claude-code',
+    tab: 'overview', memSub: 'notes', sysSub: 'health', connTab: 'auto',
     q: '', fProj: '', fKind: '', fStatus: 'active', fSort: 'updated', projQ: '',
     selIds: new Set(), sel: null, linking: null, prev: '',
     hideP: new Set(), hideK: new Set(), arch: false, pendOn: true, priv: true,
@@ -595,7 +600,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   const sel = (opts, v, on) => h('select', { value: v, onchange: on }, opts.map(o => typeof o === 'string' ? h('option', { value: o }, o) : h('option', { value: o.v }, o.l)));
   const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   const hash = s => { let x = 0; for (const c of String(s || '')) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
-  const pcol = s => s === 'global' ? '#2A9D8F' : PROJ_COLORS[hash(s) % PROJ_COLORS.length];
+  const pcol = s => s === 'global' ? '#B45338' : PROJ_COLORS[hash(s) % PROJ_COLORS.length];
   const isStale = iso => (Date.now() - Date.parse(iso)) > 90 * 86400000;
   function ago(iso) {
     const t = Date.parse(iso);
@@ -627,8 +632,23 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   }
   async function copy(text, label) {
     try {
-      await navigator.clipboard.writeText(text);
-      toast(label || 'Copied to clipboard');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        toast(label || 'Copied to clipboard');
+        return;
+      }
+    } catch (e) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      toast(ok ? (label || 'Copied to clipboard') : 'Select and copy manually', !ok);
     } catch (e) {
       toast('Clipboard unavailable — select and copy manually', true);
     }
@@ -637,14 +657,14 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   function applyTheme(mode) {
     localStorage.setItem('mv_theme', mode);
     const resolved = mode === 'system'
-      ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+      ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
       : mode;
     document.documentElement.setAttribute('data-theme', resolved);
     $('#btn-theme').replaceChildren(icon(resolved === 'dark' ? 'sun' : 'moon'));
     $('#btn-theme').title = resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
     if (S.tab === 'graph' && G.cv) drawGraph();
   }
-  applyTheme(localStorage.getItem('mv_theme') || 'dark');
+  applyTheme(localStorage.getItem('mv_theme') || 'light');
   $('#btn-theme').onclick = () => {
     const cur = document.documentElement.getAttribute('data-theme');
     applyTheme(cur === 'dark' ? 'light' : 'dark');
@@ -719,16 +739,21 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     }
     const errEl = h('div', { class: 'field-err', role: 'alert' }, msg || '');
     const inp = h('input', {
-      id: 'tok-in', type: 'password', autocomplete: 'off', placeholder: 'Paste MEMORY_TOKEN',
+      id: 'tok-in', type: 'password', autocomplete: 'off', placeholder: 'Paste mv_... owner token or MEMORY_TOKEN',
       onkeydown: e => { if (e.key === 'Enter') go(); }
     });
     const btn = h('button', { type: 'button', class: 'primary', style: { width: '100%', minHeight: '40px', marginTop: '10px' }, onclick: go }, 'Unlock MemVault');
     shell.replaceChildren(h('div', { class: 'login-card' },
       h('div', { class: 'brand', style: { padding: 0 } }, icon('vault'), h('span', 0, 'MemVault')),
       h('h1', 0, 'Unlock workspace'),
-      h('p', 0, 'Enter your owner token to manage memories, keys, and approvals. It stays in this tab\\'s session storage only.'),
+      h('p', 0, 'Enter your owner token to manage memories, scoped keys, and approvals. It stays in this tab\\'s session storage only.'),
       h('label', { class: 'field-label', for: 'tok-in', style: { marginTop: 0 } }, 'Owner token'),
-      inp, errEl, btn
+      inp, errEl, btn,
+      h('div', { class: 'login-help' },
+        h('div', 0, h('b', 0, 'Where is my token?')),
+        h('div', { style: { marginTop: '4px' } }, 'Localhost: run ', h('code', 0, 'agent-memvault token'), ' (saved in ', h('code', 0, '~/.memvault/config.json'), ').'),
+        h('div', { style: { marginTop: '4px' } }, 'Cloudflare / Docker: use the ', h('code', 0, 'MEMORY_TOKEN'), ' you configured on deploy.')
+      )
     ));
     inp.focus();
     function go() {
@@ -1010,39 +1035,74 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     const mcpUrl = location.origin + '/mcp';
     const tgActive = S.tg && S.tg.configured && S.tg.chat_id_set && S.tg.settings.tg_enabled !== '0';
 
+    const isLocalHost = /^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(:\\d+)?\\b/i.test(location.origin);
+    const remoteArgs = isLocalHost ? '' : ' --url ' + mcpUrl + ' --token YOUR_TOKEN';
+    const agentPrompt = [
+      'Please connect this coding tool to my MemVault MCP server.',
+      '',
+      'Server URL: ' + mcpUrl,
+      isLocalHost
+        ? 'Auth token: Run \`agent-memvault token --raw\` locally (or use a scoped \`amk_\` key if I paste one).'
+        : 'Auth token: Ask me to provide my scoped \`amk_\` key (Access -> New key in ' + location.origin + '/app) or my MEMORY_TOKEN.',
+      'Server name: memvault',
+      '',
+      'Steps:',
+      '1. If running locally, check \`agent-memvault doctor\` first.',
+      isLocalHost
+        ? '2. Connect with \`agent-memvault connect all\` (or configure this specific tool with the exact Bearer header).'
+        : '2. Connect this tool to ' + mcpUrl + ' with header \`Authorization: Bearer <TOKEN>\`.',
+      '3. Verify by calling \`whoami\` and \`get_context\` for this repository.',
+      '4. Do NOT echo my token back into logs, commits, or memory notes.'
+    ].join('\\n');
+
     const snippets = {
+      auto: {
+        label: 'Auto (All)',
+        desc: 'Detects and connects every installed CLI & IDE on your machine with zero manual file edits.',
+        code: 'agent-memvault connect all' + remoteArgs
+      },
       'claude-code': {
         label: 'Claude Code',
-        desc: 'Create a scoped key in Access, then register the server with Claude Code.',
-        code: 'claude mcp add --transport http agent-memory ' + mcpUrl + ' --header "Authorization: Bearer YOUR_AMK_TOKEN"'
+        desc: 'Replace YOUR_TOKEN with agent-memvault token --raw (local) or a scoped amk_ key from Access -> New key.',
+        code: 'claude mcp add --transport http memvault ' + mcpUrl + ' --header "Authorization: Bearer YOUR_TOKEN"'
       },
-      'claude-ai': {
-        label: 'Claude.ai',
-        desc: 'Add as a Custom Connector using automatic OAuth 2.1 discovery and PKCE.',
-        code: 'Server URL: ' + mcpUrl + '\\nAuth: OAuth 2.1 (PKCE + Dynamic Registration)'
-      },
-      chatgpt: {
-        label: 'ChatGPT',
-        desc: 'Add in Settings, Apps & Connectors (Developer Mode). Supports DCR and CIMD.',
-        code: 'Server URL: ' + mcpUrl + '\\nAuth: OAuth 2.1 (automatic discovery)'
+      agy: {
+        label: 'Antigravity',
+        desc: 'Flags must come BEFORE memvault. Or run agent-memvault connect agy.',
+        code: 'agy mcp add --type http --header "Authorization: Bearer YOUR_TOKEN" memvault ' + mcpUrl
       },
       opencode: {
         label: 'OpenCode',
-        desc: 'Add to opencode.json, then run "opencode mcp auth agent-memory" to approve in Telegram.',
-        code: JSON.stringify({ mcp: { 'agent-memory': { type: 'remote', url: mcpUrl } } }, null, 2)
+        desc: 'Connect via CLI or run agent-memvault connect opencode to safely update opencode.json.',
+        code: 'opencode mcp add memvault --url ' + mcpUrl + ' --header "Authorization: Bearer YOUR_TOKEN"'
       },
-      ide: {
-        label: 'Cursor / IDE',
-        desc: 'Compatible with Cursor, Windsurf, Codex, and Antigravity using Streamable HTTP.',
-        code: JSON.stringify({ mcpServers: { 'agent-memory': { serverUrl: mcpUrl } } }, null, 2)
+      codex: {
+        label: 'Codex',
+        desc: 'Writes ~/.codex/config.toml directly (no env var needed). Replace YOUR_TOKEN with your mv_ or amk_ token.',
+        code: 'agent-memvault connect codex' + remoteArgs
       },
-      lovable: {
-        label: 'Lovable',
-        desc: 'Works with Lovable, Replit, Bolt, and any OAuth 2.0/2.1 MCP connector.',
-        code: 'MCP URL: ' + mcpUrl + '\\nScope: memory\\nAuth: OAuth 2.1 / 2.0'
+      cursor: {
+        label: 'Cursor',
+        desc: 'Merges ~/.cursor/mcp.json cleanly using the url field (add to mcpServers).',
+        code: JSON.stringify({ mcpServers: { memvault: { url: mcpUrl, headers: { Authorization: 'Bearer YOUR_TOKEN' } } } }, null, 2)
+      },
+      windsurf: {
+        label: 'Windsurf',
+        desc: 'Merges ~/.codeium/windsurf/mcp_config.json cleanly using serverUrl.',
+        code: JSON.stringify({ mcpServers: { memvault: { serverUrl: mcpUrl, headers: { Authorization: 'Bearer YOUR_TOKEN' } } } }, null, 2)
+      },
+      'claude-ai': {
+        label: 'Web apps',
+        desc: 'Claude.ai, ChatGPT & Lovable require HTTPS. Select OAuth 2.1 (no token pasting needed).',
+        code: 'Server URL: ' + mcpUrl + '\\nAuth: OAuth 2.1 (PKCE + Dynamic Registration)\\nScope: memory'
+      },
+      prompt: {
+        label: 'Agent prompt',
+        desc: 'Paste this prompt into any AI coding agent so it connects MemVault for you automatically.',
+        code: agentPrompt
       }
     };
-    const cur = snippets[S.connTab] || snippets['claude-code'];
+    const cur = snippets[S.connTab] || snippets.auto;
 
     const projFilter = S.projQ.trim().toLowerCase();
     const allProjs = [
@@ -1052,10 +1112,10 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
 
     const updateBanner = (S.me && S.me.update_available && S.me.latest_version) ? h('div', {
       class: 'panel',
-      style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', marginBottom: '16px', borderColor: 'var(--accent)' }
+      style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', marginBottom: '16px', borderColor: 'var(--acc)' }
     },
       h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
-        h('span', { class: 'dot', style: { background: 'var(--accent)', width: '8px', height: '8px' } }),
+        h('span', { class: 'dot', style: { background: 'var(--acc)', width: '8px', height: '8px' } }),
         h('b', 0, 'Update available: v' + S.me.latest_version),
         h('span', { class: 'sm muted' }, 'You are running v' + (S.me.version || '') + '. Run '),
         h('code', { class: 'mono xs' }, S.me.update_command || 'agent-memvault update')
@@ -1104,9 +1164,14 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
           h('p', { class: 'sm muted', style: { margin: '0 0 4px', maxWidth: '64ch' } }, cur.desc),
           h('pre', { class: 'code' }, cur.code),
           h('div', { class: 'actions', style: { marginTop: '12px' } },
-            h('button', { type: 'button', class: 'primary compact', onclick: () => copy(mcpUrl, 'MCP endpoint copied') }, icon('copy'), 'Copy endpoint'),
-            h('button', { type: 'button', class: 'compact', onclick: () => copy(cur.code, 'Snippet copied') }, 'Copy snippet'),
-            h('button', { type: 'button', class: 'compact ghost', onclick: () => goTab('access') }, 'Manage keys')
+            h('button', { type: 'button', class: 'primary compact', onclick: () => copy(cur.code, 'Copied') }, icon('copy'), 'Copy snippet'),
+            h('button', { type: 'button', class: 'compact', onclick: () => copy(mcpUrl, 'MCP endpoint copied') }, 'Copy endpoint'),
+            h('button', { type: 'button', class: 'compact', onclick: () => goTab('access') }, 'Mint scoped key')
+          ),
+          h('p', { class: 'xs muted', style: { margin: '12px 0 0', lineHeight: '1.55' } },
+            h('b', 0, 'Need YOUR_TOKEN? '),
+            'Mint a scoped ', h('code', { class: 'mono xs' }, 'amk_'), ' key in ', h('b', 0, 'Access → New key'),
+            ', or run ', h('code', { class: 'mono xs' }, 'agent-memvault token'), ' for your local ', h('code', { class: 'mono xs' }, 'mv_'), ' owner token.'
           )
         ),
         h('section', { class: 'panel' },
@@ -1746,11 +1811,11 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     if (!w || !hh) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hh * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); }
     const x = cv.getContext('2d'), T = G.T, cs = getComputedStyle(document.documentElement);
-    const fg = cs.getPropertyValue('--fg').trim() || '#E6EDF3';
-    const bg = cs.getPropertyValue('--bg').trim() || '#0E1318';
-    const line = cs.getPropertyValue('--border-hi').trim() || '#394A5C';
-    const acc = cs.getPropertyValue('--acc-hi').trim() || '#45C0B2';
-    const warn = cs.getPropertyValue('--warn').trim() || '#E0A030';
+    const fg = cs.getPropertyValue('--fg').trim() || '#141413';
+    const bg = cs.getPropertyValue('--bg').trim() || '#FAF9F6';
+    const line = cs.getPropertyValue('--border-hi').trim() || '#B5AC9D';
+    const acc = cs.getPropertyValue('--acc').trim() || '#B45338';
+    const warn = cs.getPropertyValue('--warn').trim() || '#9A5D14';
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.clearRect(0, 0, w, hh);
     x.translate(w / 2 + T.x, hh / 2 + T.y);
@@ -2169,9 +2234,14 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   function showTokenSheet(r) {
     const u = location.origin + '/mcp', t = r.token;
     const sn = [
+      ['Auto-connect all detected tools', 'agent-memvault connect all --url ' + u + ' --token ' + t],
       ['Claude Code', 'claude mcp add --transport http memvault ' + u + ' --header "Authorization: Bearer ' + t + '"'],
+      ['Antigravity CLI (agy)', 'agy mcp add --type http --header "Authorization: Bearer ' + t + '" memvault ' + u],
       ['OpenCode (opencode.json)', JSON.stringify({ mcp: { memvault: { type: 'remote', url: u, headers: { Authorization: 'Bearer ' + t } } } }, null, 2)],
-      ['Cursor / Codex / Antigravity', JSON.stringify({ mcpServers: { memvault: { serverUrl: u, headers: { Authorization: 'Bearer ' + t } } } }, null, 2)]
+      ['Codex (~/.codex/config.toml)', '[mcp_servers.memvault]\\nurl = ' + JSON.stringify(u) + '\\nhttp_headers = { Authorization = ' + JSON.stringify('Bearer ' + t) + ' }'],
+      ['Cursor (~/.cursor/mcp.json)', JSON.stringify({ mcpServers: { memvault: { url: u, headers: { Authorization: 'Bearer ' + t } } } }, null, 2)],
+      ['Antigravity / Windsurf JSON', JSON.stringify({ mcpServers: { memvault: { serverUrl: u, headers: { Authorization: 'Bearer ' + t } } } }, null, 2)],
+      ['Coding agent setup prompt', 'Connect this tool to my MemVault MCP server named \`memvault\` at ' + u + ' with header \`Authorization: Bearer ' + t + '\`. Then verify by calling \`whoami\` and \`get_context\` for this repo. Do not print or commit this token.']
     ];
     openSheet('Key created: ' + r.key.name, [
       h('span', { class: 'tag warn' }, 'Shown once — copy before closing'),
@@ -2257,7 +2327,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     }
 
     if (S.sysSub === 'prefs') {
-      const savedTheme = localStorage.getItem('mv_theme') || 'dark';
+      const savedTheme = localStorage.getItem('mv_theme') || 'light';
       main.replaceChildren(h('div', { class: 'page' },
         subTabs,
         h('div', { class: 'cols-equal' },
