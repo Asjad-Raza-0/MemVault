@@ -2,6 +2,7 @@
 import { SERVER, LEGACY, MODERN, SUPPORTED, instructionsFor, UserError } from "../config.js";
 import { rpcError } from "../utils.js";
 import { HANDLERS, toolsFor } from "./tools.js";
+import { RESOURCES, RESOURCE_TEMPLATES, PROMPTS, readResource, getPrompt } from "./resources.js";
 import { checkRate, auditRow } from "../core/audit.js";
 
 // ---------- MCP / JSON-RPC ----------
@@ -26,21 +27,51 @@ async function handleMessage(msg, env, hdrVer, ctx, exec) {
     return { jsonrpc: "2.0", id: id, result: result };
   };
   const ttl = function (r) { if (modern) { r.ttlMs = 60000; r.cacheScope = "private"; } return r; };
+  const caps = {
+    tools: { listChanged: false },
+    resources: { listChanged: false },
+    prompts: { listChanged: false }
+  };
   switch (msg.method) {
     case "initialize": {
       const req = params.protocolVersion;
       const ver = LEGACY.indexOf(req) >= 0 ? req : LEGACY[LEGACY.length - 1];
-      return { jsonrpc: "2.0", id: id, result: { protocolVersion: ver, capabilities: { tools: { listChanged: false } }, serverInfo: { name: SERVER.name, title: SERVER.title, version: SERVER.version }, instructions: instructionsFor(ctx) } };
+      return { jsonrpc: "2.0", id: id, result: { protocolVersion: ver, capabilities: caps, serverInfo: { name: SERVER.name, title: SERVER.title, version: SERVER.version }, instructions: instructionsFor(ctx) } };
     }
     case "server/discover":
-      return ok({ supportedVersions: SUPPORTED, capabilities: { tools: { listChanged: false } }, serverInfo: { name: SERVER.name, title: SERVER.title, version: SERVER.version }, instructions: instructionsFor(ctx), ttlMs: 60000, cacheScope: "private" });
+      return ok({ supportedVersions: SUPPORTED, capabilities: caps, serverInfo: { name: SERVER.name, title: SERVER.title, version: SERVER.version }, instructions: instructionsFor(ctx), ttlMs: 60000, cacheScope: "private" });
     case "ping":
       return { jsonrpc: "2.0", id: id, result: {} };
     case "tools/list":
       return ok(ttl({ tools: toolsFor(ctx) }));
-    case "resources/list": return ok(ttl({ resources: [] }));
-    case "resources/templates/list": return ok(ttl({ resourceTemplates: [] }));
-    case "prompts/list": return ok(ttl({ prompts: [] }));
+    case "resources/list":
+      return ok(ttl({ resources: RESOURCES }));
+    case "resources/templates/list":
+      return ok(ttl({ resourceTemplates: RESOURCE_TEMPLATES }));
+    case "resources/read": {
+      try {
+        await checkRate(env.DB, ctx);
+        const res = await readResource(params.uri, env.DB, ctx, env);
+        return ok(res);
+      } catch (e) {
+        if (e instanceof UserError) return rpcError(id, -32002, e.message);
+        console.error("resource error", params.uri, e && e.stack ? e.stack : String(e));
+        return rpcError(id, -32603, "Failed to read resource.");
+      }
+    }
+    case "prompts/list":
+      return ok(ttl({ prompts: PROMPTS }));
+    case "prompts/get": {
+      try {
+        await checkRate(env.DB, ctx);
+        const res = await getPrompt(params.name, params.arguments || {}, env.DB, ctx, env);
+        return ok(res);
+      } catch (e) {
+        if (e instanceof UserError) return rpcError(id, -32602, e.message);
+        console.error("prompt error", params.name, e && e.stack ? e.stack : String(e));
+        return rpcError(id, -32603, "Failed to render prompt.");
+      }
+    }
     case "tools/call": {
       const name = params.name;
       const handler = typeof name === "string" && Object.prototype.hasOwnProperty.call(HANDLERS, name) ? HANDLERS[name] : null;

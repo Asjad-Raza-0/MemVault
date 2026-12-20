@@ -1,8 +1,8 @@
-// All 26 MCP tool implementations, schemas, and role-based tool filtering.
+// All 40 MCP tool implementations, schemas, and role/profile-based tool filtering.
 import {
   SERVER, KINDS, ENTRY_STATUS, PROJECT_STATUS, LEVELS, LINK_RELS, LIM,
   MAX_ENTRIES_PER_SCOPE, MAX_TOTAL_ENTRIES, STALE_DAYS, SCHEMA_VERSION,
-  GROUPS, PACKS, UserError
+  GROUPS, PACKS, CORE_TOOLS, UserError
 } from "../config.js";
 import {
   nowIso, clean, clip, ago, uniq, parseList, estTokens, ph, bindAll,
@@ -26,6 +26,7 @@ async function getPolicy(db, key, dflt) {
   return v === null ? dflt : v;
 }
 function parseExpiryInput(a) {
+  if (optBool(a, "clear_expiry") === true) return { set: true, val: null };
   if (a.expires_at === null || a.expires_in_days === null) return { set: true, val: null };
   if (a.expires_in_days !== undefined && a.expires_in_days !== "") {
     const d = Number(a.expires_in_days);
@@ -33,7 +34,7 @@ function parseExpiryInput(a) {
     return { set: true, val: new Date(Date.now() + d * 86400000).toISOString() };
   }
   if (a.expires_at !== undefined && a.expires_at !== "") {
-    const iso = parseDateFilter(a.expires_at, true);
+    const iso = parseDateFilter(a.expires_at, true, true);
     return { set: true, val: iso };
   }
   return { set: false, val: null };
@@ -201,7 +202,8 @@ async function saveSession(db, a, ctx, env, exec) {
 async function remember(db, a, ctx, env, exec) {
   const scope = await resolveScope(ctx, db, optStr(a, "project", 200) || optStr(a, "scope", 200), 2, env, exec);
   const kr = optStr(a, "kind", 30).toLowerCase();
-  const kind = KINDS.indexOf(kr) >= 0 ? kr : "note";
+  if (kr && KINDS.indexOf(kr) < 0) throw new UserError("kind must be one of: " + KINDS.join(", "));
+  const kind = kr || "note";
   const title = reqStr(a, "title", LIM.title);
   const content = reqStr(a, "content", LIM.content);
   const tags = normTags(a.tags);
@@ -349,9 +351,11 @@ async function getMemory(db, a, ctx) {
   const rows = (r.results || []).filter(function (e) { return levelFor(ctx, e.scope) >= 1; });
   if (!rows.length) return "No memories with those ids.";
   const links = await linkLines(db, ctx, rows.map(function (e) { return e.id; }));
+  const now = nowIso();
   return rows.map(function (e) {
+    const expStr = e.expires_at ? (" · exp " + String(e.expires_at).slice(0, 10) + (e.expires_at <= now ? " (expired)" : "")) : "";
     return "[#" + e.id + "] " + e.title + "\nproject: " + e.scope + " · kind: " + e.kind + " · status: " + e.status + (e.pinned ? " · pinned" : "") + " · v" + e.version + " · by " + e.agent +
-      " · created " + e.created_at.slice(0, 10) + " · updated " + ago(e.updated_at) + (e.tags ? "\ntags: " + e.tags : "") + (e.superseded_by ? "\nsuperseded by #" + e.superseded_by : "") +
+      " · created " + e.created_at.slice(0, 10) + " · updated " + ago(e.updated_at) + expStr + (e.tags ? "\ntags: " + e.tags : "") + (e.superseded_by ? "\nsuperseded by #" + e.superseded_by : "") +
       (links[e.id] ? "\nlinks: " + links[e.id].join("; ") : "") + "\n\n" + e.content;
   }).join("\n\n---\n\n");
 }
@@ -377,7 +381,7 @@ async function updateMemory(db, a, ctx, env, exec) {
   let nextScope = e.scope;
   if (a.title !== undefined) { sets.push("title=?"); vals.push(nextTitle); texts.push(nextTitle); }
   if (a.content !== undefined) { sets.push("content=?"); vals.push(nextContent); texts.push(nextContent); }
-  if (a.tags !== undefined) { sets.push("tags=?"); vals.push(nextTags); }
+  if (a.tags !== undefined) { sets.push("tags=?"); vals.push(nextTags); texts.push(nextTags); }
   if (a.kind !== undefined) {
     nextKind = optStr(a, "kind", 30).toLowerCase();
     if (KINDS.indexOf(nextKind) < 0) throw new UserError("kind must be one of: " + KINDS.join(", "));
@@ -395,7 +399,7 @@ async function updateMemory(db, a, ctx, env, exec) {
   }
   const exp = parseExpiryInput(a);
   if (exp.set) { sets.push("expires_at=?"); vals.push(exp.val); }
-  if (!sets.length) throw new UserError("Nothing to update. Provide at least one of: title, content, tags, kind, pinned, status, project, expires_in_days.");
+  if (!sets.length) throw new UserError("Nothing to update. Provide at least one of: title, content, tags, kind, pinned, status, project, expires_in_days, expires_at, clear_expiry.");
   assertNoSecrets(texts);
   const agent = normAgent(a.agent);
   const reasons = [];
@@ -435,8 +439,11 @@ async function forgetMemory(db, a, ctx, env, exec) {
   const e = await loadEditable(db, ctx, id);
   const wantPerm = optBool(a, "permanent") === true;
   const wantRedact = optBool(a, "redact") === true;
-  if (ctx.role !== "owner" && e.scope === "global" && (await getPolicy(db, "policy_global_propose", "1")) !== "0" && !wantPerm) {
-    throw new UserError("Archiving global notes requires owner approval. Use permanent=true with Telegram approval or ask the owner.");
+  if (ctx.role !== "owner" && e.scope === "global" && (await getPolicy(db, "policy_global_propose", "1")) !== "0") {
+    const gate = env && await shouldGateDestructive(db, env);
+    if (!wantPerm || !gate) {
+      throw new UserError("Modifying or deleting global notes requires owner approval.");
+    }
   }
   const ts = nowIso();
   if (wantPerm) {
@@ -505,8 +512,38 @@ async function bulkForget(db, a, ctx, env, exec) {
   });
   if (!rows.length) throw new UserError("No editable notes matched those ids.");
   const editIds = rows.map(function (e) { return e.id; });
+  const skipped = ids.filter(function (id) { return editIds.indexOf(id) < 0; });
+  const skipNote = skipped.length ? " (skipped unavailable/non-editable: " + skipped.map(function (x) { return "#" + x; }).join(", ") + ")" : "";
   const ts = nowIso();
   if (wantPerm) {
+    const gate = env && await shouldGateDestructive(db, env);
+    if (gate) {
+      const prevMeta = rows.map(function (e) { return { id: e.id, prev_status: e.status, title: clip(e.title, 80), scope: e.scope }; });
+      const toArchive = rows.filter(function (e) { return e.status !== "archived"; });
+      for (const e of toArchive) await snapshot(db, e);
+      if (toArchive.length) {
+        const aIds = toArchive.map(function (e) { return e.id; });
+        await (await bindAll(db, "UPDATE entries SET status='archived', updated_at=?, version=version+1, key_id=? WHERE id IN (" + ph(aIds.length) + ")", [ts, ctx.keyId].concat(aIds))).run();
+        runBg(exec, deleteEntryVectors(env, aIds));
+      }
+      const res = await requestAndWaitTelegram(db, env, {
+        kind: "bulk_permanent_delete",
+        keyId: ctx.keyId,
+        title: "Bulk permanent delete (" + editIds.length + " notes)",
+        detail: "Notes: " + editIds.slice(0, 12).map(function (x) { return "#" + x; }).join(", ") + (editIds.length > 12 ? "…" : "") +
+          "\nRequested by: " + (ctx.name || ctx.keyId) + "\n(Auto-archived immediately while awaiting approval.)",
+        payload: { entries: prevMeta }
+      }, [
+        [{ text: "✅ Approve Delete (" + editIds.length + ")", action: "approve" }, { text: "❌ Deny & Restore", action: "deny" }]
+      ]);
+      if (res.status === "approved") {
+        return "Approved in Telegram and permanently deleted " + editIds.length + " notes: " + editIds.map(function (x) { return "#" + x; }).join(", ") + "." + skipNote;
+      }
+      if (res.status === "denied") {
+        throw new UserError("Bulk permanent deletion of " + editIds.length + " note(s) was denied in Telegram (notes restored).");
+      }
+      return editIds.length + " note(s) (" + editIds.map(function (x) { return "#" + x; }).join(", ") + ") were archived immediately and permanent deletion is waiting for owner approval in Telegram (#" + res.id + ")." + skipNote;
+    }
     await db.batch([
       (await bindAll(db, "DELETE FROM entries WHERE id IN (" + ph(editIds.length) + ")", editIds)),
       (await bindAll(db, "DELETE FROM links WHERE src IN (" + ph(editIds.length) + ") OR dst IN (" + ph(editIds.length) + ")", editIds.concat(editIds))),
@@ -514,13 +551,13 @@ async function bulkForget(db, a, ctx, env, exec) {
     ]);
     runBg(exec, deleteEntryVectors(env, editIds));
     runBg(exec, tgNotifyDelete(db, env, "Bulk permanent delete (" + editIds.length + " notes)", "multi", editIds.join(","), ctx.name || ctx.keyId));
-    return "Permanently deleted " + editIds.length + " notes: " + editIds.map(function (x) { return "#" + x; }).join(", ") + ".";
+    return "Permanently deleted " + editIds.length + " notes: " + editIds.map(function (x) { return "#" + x; }).join(", ") + "." + skipNote;
   }
   for (const e of rows) await snapshot(db, e);
   await (await bindAll(db, "UPDATE entries SET status='archived', updated_at=?, version=version+1, key_id=? WHERE id IN (" + ph(editIds.length) + ")", [ts, ctx.keyId].concat(editIds))).run();
   runBg(exec, deleteEntryVectors(env, editIds));
   runBg(exec, tgNotifyDelete(db, env, "Bulk archive (" + editIds.length + " notes)", "multi", editIds.join(","), ctx.name || ctx.keyId));
-  return "Archived " + editIds.length + " notes: " + editIds.map(function (x) { return "#" + x; }).join(", ") + ".";
+  return "Archived " + editIds.length + " notes: " + editIds.map(function (x) { return "#" + x; }).join(", ") + "." + skipNote;
 }
 
 async function redactMemory(db, a, ctx, env, exec) {
@@ -607,7 +644,7 @@ async function upsertProject(db, a, ctx, env) {
   const st = optStr(a, "status", 20).toLowerCase();
   if (st && PROJECT_STATUS.indexOf(st) < 0) throw new UserError("status must be one of: " + PROJECT_STATUS.join(", "));
   const aliasIn = uniq(optList(a, "aliases", 80).map(slugify).filter(function (x) { return x && x !== "global"; }));
-  assertNoSecrets([desc, goal]);
+  assertNoSecrets([name, desc, goal]);
   if (p) { if (levelFor(ctx, p.slug) < 3) throw new UserError('Your key cannot edit project "' + slug + '" (needs write access), or the name is unavailable.'); }
   else if (!(ctx.role === "owner" || ctx.canCreate)) {
     const gate = env && await shouldGateDestructive(db, env);
@@ -838,11 +875,24 @@ async function updateSession(db, a, ctx, env, exec) {
     throw new UserError("Editing global sessions requires owner approval.");
   }
   const sets = [], vals = [], texts = [];
-  if (a.summary !== undefined) { const v = reqStr(a, "summary", LIM.summary); sets.push("summary=?"); vals.push(v); texts.push(v); }
+  let nextSummary = a.summary !== undefined ? reqStr(a, "summary", LIM.summary) : s.summary;
+  if (a.related_note_ids !== undefined) {
+    const rawIds = a.related_note_ids === null || a.related_note_ids === "" ? [] : (Array.isArray(a.related_note_ids) ? a.related_note_ids : String(a.related_note_ids).split(/[,\s]+/));
+    const relIds = uniq(rawIds.map(Number).filter(function (n) { return Number.isInteger(n) && n > 0; })).slice(0, 20);
+    const cleaned = String(nextSummary || "").replace(/\n?Related notes:\s*(?:#\d+(?:,\s*)?)+/g, "").trim();
+    nextSummary = relIds.length ? clip(cleaned + "\nRelated notes: " + relIds.map(function (n) { return "#" + n; }).join(", "), LIM.summary) : cleaned;
+    if (!nextSummary) throw new UserError('"summary" cannot be empty.');
+    sets.push("summary=?"); vals.push(nextSummary); texts.push(nextSummary);
+  } else if (a.summary !== undefined) {
+    sets.push("summary=?"); vals.push(nextSummary); texts.push(nextSummary);
+  }
+  if (a.agent !== undefined && optStr(a, "agent", 50)) {
+    sets.push("agent=?"); vals.push(normAgent(a.agent));
+  }
   if (a.completed !== undefined) { const v = optList(a, "completed", LIM.item); sets.push("completed=?"); vals.push(JSON.stringify(v)); texts.push.apply(texts, v); }
   if (a.next_steps !== undefined) { const v = optList(a, "next_steps", LIM.item); sets.push("next_steps=?"); vals.push(JSON.stringify(v)); texts.push.apply(texts, v); }
   if (a.open_questions !== undefined) { const v = optList(a, "open_questions", LIM.item); sets.push("open_questions=?"); vals.push(JSON.stringify(v)); texts.push.apply(texts, v); }
-  if (!sets.length) throw new UserError("Provide at least one of: summary, completed, next_steps, open_questions.");
+  if (!sets.length) throw new UserError("Provide at least one of: summary, completed, next_steps, open_questions, related_note_ids, agent.");
   assertNoSecrets(texts);
   if (ctx.role !== "owner" && (await getPolicy(db, "policy_pii_propose", "1")) !== "0") {
     const pii = detectPII(texts);
@@ -906,24 +956,47 @@ async function supersedeMemory(db, a, ctx, env, exec) {
 
 async function exportMemoryTool(db, a, ctx) {
   const pr = optStr(a, "project", 200);
-  let scopes = await readableScopes(ctx, db);
-  if (pr && pr.toLowerCase() !== "all") scopes = [await resolveScope(ctx, db, pr, 1)];
-  if (scopes && !scopes.length) return JSON.stringify({ exported_at: nowIso(), projects: [], entries: [], sessions: [] });
+  const reqScope = (pr && pr.toLowerCase() !== "all") ? await resolveScope(ctx, db, pr, 1) : null;
+  const scopes = reqScope ? [reqScope] : await readableScopes(ctx, db);
+  const includeHistory = optBool(a, "include_history") !== false;
+  if (scopes && !scopes.length) return JSON.stringify({ exported_at: nowIso(), format: 3, projects: [], entries: [], sessions: [], links: [], versions: [] });
   const includeInactive = optBool(a, "include_inactive") === true;
   const ew = ["review='approved'", "visibility='normal'"], ep = [];
   if (scopes) { ew.push("scope IN (" + ph(scopes.length) + ")"); ep.push.apply(ep, scopes); }
   if (!includeInactive) ew.push("status='active'");
-  const entries = (await (await bindAll(db, "SELECT id, scope, kind, title, content, tags, pinned, status, expires_at, agent, created_at, updated_at, version FROM entries WHERE " + ew.join(" AND ") + " ORDER BY id LIMIT 1000", ep)).all()).results || [];
+  const entries = (await (await bindAll(db, "SELECT id, scope, kind, title, content, tags, pinned, status, expires_at, superseded_by, agent, created_at, updated_at, version FROM entries WHERE " + ew.join(" AND ") + " ORDER BY id LIMIT 1000", ep)).all()).results || [];
   const sw = ["review='approved'"], sp = [];
   if (scopes) { sw.push("project IN (" + ph(scopes.length) + ")"); sp.push.apply(sp, scopes); }
   const sessions = (await (await bindAll(db, "SELECT id, project, agent, summary, completed, next_steps, open_questions, created_at FROM sessions WHERE " + sw.join(" AND ") + " ORDER BY id DESC LIMIT 200", sp)).all()).results || [];
-  const projects = await visibleProjects(ctx, db, 100);
-  return JSON.stringify({ exported_at: nowIso(), format: 2, projects: projects, entries: entries, sessions: sessions }, null, 2);
+  let projects = [];
+  if (reqScope === "global") {
+    projects = [];
+  } else if (reqScope) {
+    const pRow = await db.prepare("SELECT slug, name, description, goal, status, aliases, updated_at FROM projects WHERE slug=?").bind(reqScope).first();
+    if (pRow) projects = [pRow];
+  } else {
+    projects = await visibleProjects(ctx, db, 100);
+  }
+  const exportedIds = new Set(entries.map(function (e) { return e.id; }));
+  let links = [];
+  let versions = [];
+  if (entries.length) {
+    const eSub = "SELECT id FROM entries WHERE " + ew.join(" AND ");
+    const rawLinks = (await (await bindAll(db, "SELECT src, dst, rel, created_at FROM links WHERE src IN (" + eSub + ") AND dst IN (" + eSub + ") LIMIT 4000", ep.concat(ep))).all()).results || [];
+    links = rawLinks.filter(function (l) { return exportedIds.has(l.src) && exportedIds.has(l.dst); });
+    if (includeHistory) {
+      const rawVers = (await (await bindAll(db, "SELECT entry_id, version, title, content, kind, tags, agent, key_id, created_at FROM entry_versions WHERE entry_id IN (" + eSub + ") ORDER BY entry_id ASC, version ASC LIMIT 5000", ep)).all()).results || [];
+      versions = rawVers.filter(function (v) { return exportedIds.has(v.entry_id); });
+    }
+  }
+  const bundle = { exported_at: nowIso(), format: 3, projects: projects, entries: entries, sessions: sessions, links: links, versions: versions };
+  if (entries.length >= 1000) bundle.truncated = true;
+  return JSON.stringify(bundle, null, 2);
 }
 
 async function importMemoryBundle(db, bundle, env, exec) {
   if (!bundle || typeof bundle !== "object") throw new UserError("Import data must be a JSON object.");
-  let importedProjects = 0, importedEntries = 0;
+  let importedProjects = 0, importedEntries = 0, importedSessions = 0, importedLinks = 0, importedVersions = 0;
   const ts = nowIso();
   const projs = Array.isArray(bundle.projects) ? bundle.projects.slice(0, 200) : [];
   for (const p of projs) {
@@ -931,11 +1004,16 @@ async function importMemoryBundle(db, bundle, env, exec) {
     if (!slug || slug === "global") continue;
     const ex = await findProject(db, slug);
     if (!ex) {
+      const pName = clip(p.name || slug, LIM.name);
+      const pDesc = clip(p.description || "", LIM.desc);
+      const pGoal = clip(p.goal || "", LIM.goal);
+      assertNoSecrets([pName, pDesc, pGoal]);
       await db.prepare("INSERT INTO projects (slug, name, description, goal, status, aliases, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
-        .bind(slug, clip(p.name || slug, LIM.name), clip(p.description || "", LIM.desc), clip(p.goal || "", LIM.goal), PROJECT_STATUS.indexOf(p.status) >= 0 ? p.status : "active", String(p.aliases || ""), ts, ts).run();
+        .bind(slug, pName, pDesc, pGoal, PROJECT_STATUS.indexOf(p.status) >= 0 ? p.status : "active", String(p.aliases || ""), ts, ts).run();
       importedProjects++;
     }
   }
+  const idMap = new Map();
   const ents = Array.isArray(bundle.entries) ? bundle.entries.slice(0, 500) : [];
   for (const e of ents) {
     if (!e || !e.title || !e.content) continue;
@@ -946,16 +1024,68 @@ async function importMemoryBundle(db, bundle, env, exec) {
     const kind = KINDS.indexOf(String(e.kind || "").toLowerCase()) >= 0 ? String(e.kind).toLowerCase() : "note";
     const status = ENTRY_STATUS.indexOf(String(e.status || "").toLowerCase()) >= 0 ? String(e.status).toLowerCase() : "active";
     const dup = await db.prepare("SELECT id FROM entries WHERE scope=? AND kind=? AND lower(title)=lower(?) AND status='active' LIMIT 1").bind(scope, kind, title).first();
-    if (dup) continue;
-    const r = await db.prepare("INSERT INTO entries (scope, kind, title, content, tags, pinned, status, visibility, review, expires_at, agent, key_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,'normal','approved',?,?, 'import', ?, ?)")
-      .bind(scope, kind, title, content, tags, e.pinned ? 1 : 0, status, e.expires_at || null, normAgent(e.agent || "import"), ts, ts).run();
+    if (dup) {
+      if (Number.isInteger(Number(e.id)) && Number(e.id) > 0) idMap.set(Number(e.id), dup.id);
+      continue;
+    }
+    const ver = Number.isInteger(Number(e.version)) && Number(e.version) > 0 ? Number(e.version) : 1;
+    const createdAt = e.created_at && !isNaN(Date.parse(e.created_at)) ? new Date(e.created_at).toISOString() : ts;
+    const updatedAt = e.updated_at && !isNaN(Date.parse(e.updated_at)) ? new Date(e.updated_at).toISOString() : ts;
+    const r = await db.prepare("INSERT INTO entries (scope, kind, title, content, tags, pinned, status, visibility, review, expires_at, agent, key_id, created_at, updated_at, version) VALUES (?,?,?,?,?,?,?,'normal','approved',?,?, 'import', ?, ?, ?)")
+      .bind(scope, kind, title, content, tags, e.pinned ? 1 : 0, status, e.expires_at || null, normAgent(e.agent || "import"), createdAt, updatedAt, ver).run();
+    const newId = r.meta.last_row_id;
+    if (Number.isInteger(Number(e.id)) && Number(e.id) > 0) idMap.set(Number(e.id), newId);
     importedEntries++;
     if (status === "active") {
-      const row = await db.prepare("SELECT * FROM entries WHERE id=?").bind(r.meta.last_row_id).first();
+      const row = await db.prepare("SELECT * FROM entries WHERE id=?").bind(newId).first();
       if (row) runBg(exec, syncEntryVector(env, row));
     }
   }
-  return { projects: importedProjects, entries: importedEntries };
+  const sessList = Array.isArray(bundle.sessions) ? bundle.sessions.slice(0, 200) : [];
+  for (const s of sessList) {
+    if (!s || !s.summary) continue;
+    const proj = slugify(s.project || "") === "global" ? "global" : slugify(s.project || "");
+    if (!proj) continue;
+    const summary = clip(clean(s.summary), LIM.summary);
+    const completed = Array.isArray(s.completed) ? s.completed : parseList(s.completed);
+    const nextSteps = Array.isArray(s.next_steps) ? s.next_steps : parseList(s.next_steps);
+    const openQs = Array.isArray(s.open_questions) ? s.open_questions : parseList(s.open_questions);
+    assertNoSecrets([summary].concat(completed, nextSteps, openQs));
+    const createdAt = s.created_at && !isNaN(Date.parse(s.created_at)) ? new Date(s.created_at).toISOString() : ts;
+    const dupS = await db.prepare("SELECT id FROM sessions WHERE project=? AND summary=? AND created_at=? LIMIT 1").bind(proj, summary, createdAt).first();
+    if (dupS) continue;
+    await db.prepare("INSERT INTO sessions (project, agent, summary, completed, next_steps, open_questions, created_at, review, key_id) VALUES (?,?,?,?,?,?,?,'approved','import')")
+      .bind(proj, normAgent(s.agent || "import"), summary, JSON.stringify(completed), JSON.stringify(nextSteps), JSON.stringify(openQs), createdAt).run();
+    importedSessions++;
+  }
+  const linkList = Array.isArray(bundle.links) ? bundle.links.slice(0, 2000) : [];
+  for (const l of linkList) {
+    if (!l) continue;
+    const src = idMap.get(Number(l.src));
+    const dst = idMap.get(Number(l.dst));
+    const rel = String(l.rel || "relates_to").toLowerCase();
+    if (!src || !dst || src === dst || LINK_RELS.indexOf(rel) < 0) continue;
+    const lr = await db.prepare("INSERT OR IGNORE INTO links (src, dst, rel, created_at) VALUES (?,?,?,?)")
+      .bind(src, dst, rel, (l.created_at && !isNaN(Date.parse(l.created_at))) ? new Date(l.created_at).toISOString() : ts).run();
+    if (lr.meta.changes) importedLinks++;
+  }
+  const verList = Array.isArray(bundle.versions) ? bundle.versions.slice(0, 2000) : [];
+  for (const v of verList) {
+    if (!v || !v.title || !v.content) continue;
+    const eid = idMap.get(Number(v.entry_id));
+    if (!eid) continue;
+    const vTitle = clip(clean(v.title), LIM.title), vContent = clip(clean(v.content), LIM.content), vTags = normTags(v.tags);
+    assertNoSecrets([vTitle, vContent, vTags]);
+    const verNum = Number.isInteger(Number(v.version)) && Number(v.version) > 0 ? Number(v.version) : 1;
+    const dupV = await db.prepare("SELECT id FROM entry_versions WHERE entry_id=? AND version=? LIMIT 1").bind(eid, verNum).first();
+    if (dupV) continue;
+    const kind = KINDS.indexOf(String(v.kind || "").toLowerCase()) >= 0 ? String(v.kind).toLowerCase() : "note";
+    const vTs = v.created_at && !isNaN(Date.parse(v.created_at)) ? new Date(v.created_at).toISOString() : ts;
+    await db.prepare("INSERT INTO entry_versions (entry_id, version, title, content, kind, tags, agent, key_id, created_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .bind(eid, verNum, vTitle, vContent, kind, vTags, normAgent(v.agent || "import"), String(v.key_id || "import"), vTs).run();
+    importedVersions++;
+  }
+  return { projects: importedProjects, entries: importedEntries, sessions: importedSessions, links: importedLinks, versions: importedVersions };
 }
 
 async function importMemoryTool(db, a, ctx, env, exec) {
@@ -965,7 +1095,7 @@ async function importMemoryTool(db, a, ctx, env, exec) {
     try { bundle = JSON.parse(bundle); } catch (e) { throw new UserError('"data" must be valid JSON.'); }
   }
   const res = await importMemoryBundle(db, bundle, env, exec);
-  return "Imported " + res.projects + " project(s) and " + res.entries + " new memory note(s).";
+  return "Imported " + res.projects + " project(s), " + res.entries + " new memory note(s), " + res.sessions + " session(s), " + res.links + " link(s), and " + res.versions + " version snapshot(s).";
 }
 
 async function memoryStatsTool(db, a, ctx, env) {
@@ -981,19 +1111,415 @@ async function memoryStatsTool(db, a, ctx, env) {
   const counts = await (await bindAll(db, "SELECT status, COUNT(*) AS n FROM entries WHERE review='approved' AND visibility='normal' AND " + sw + " GROUP BY status", sp)).all();
   const stale = await (await bindAll(db, "SELECT COUNT(*) AS n FROM entries WHERE review='approved' AND visibility='normal' AND status='active' AND updated_at<? AND " + sw, [staleCutoff].concat(sp))).first();
   const expSoon = await (await bindAll(db, "SELECT COUNT(*) AS n FROM entries WHERE review='approved' AND visibility='normal' AND status='active' AND expires_at IS NOT NULL AND expires_at>? AND expires_at<=? AND " + sw, [now, soon].concat(sp))).first();
-  const pendE = await db.prepare("SELECT COUNT(*) AS n FROM entries WHERE review='pending'").first();
-  const pendS = await db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE review='pending'").first();
+  const pendE = ctx.role === "owner"
+    ? await db.prepare("SELECT COUNT(*) AS n FROM entries WHERE review='pending'").first()
+    : await db.prepare("SELECT COUNT(*) AS n FROM entries WHERE review='pending' AND key_id=?").bind(ctx.keyId).first();
+  const pendS = ctx.role === "owner"
+    ? await db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE review='pending'").first()
+    : await db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE review='pending' AND key_id=?").bind(ctx.keyId).first();
   const sessWhere = scopes ? ("review='approved' AND project IN (" + ph(scopes.length) + ")") : "review='approved'";
   const sessCnt = await (await bindAll(db, "SELECT COUNT(*) AS n FROM sessions WHERE " + sessWhere, sp)).first();
   const map = {};
   (counts.results || []).forEach(function (r) { map[r.status] = r.n; });
   return [
-    "Health: DB=" + (dbOk ? "ok" : "err") + " · Vectorize=" + (env && env.VEC && env.AI ? "enabled" : "off") + " · R2Backups=" + (env && env.BACKUP_BUCKET ? "enabled" : "off"),
+    "Health: DB=" + (dbOk ? "ok" : "err") + " · SemanticSearch=" + (env && env.VEC && env.AI ? "enabled" : "off") + " · Backups=" + (env && env.BACKUP_BUCKET ? "enabled" : "off"),
     "Memories (accessible): active=" + (map.active || 0) + ", done=" + (map.done || 0) + ", superseded=" + (map.superseded || 0) + ", archived=" + (map.archived || 0),
     "Stale active notes (>" + STALE_DAYS + "d): " + (stale ? stale.n : 0) + " · Expiring within 7d: " + (expSoon ? expSoon.n : 0),
     "Sessions (accessible): " + (sessCnt ? sessCnt.n : 0),
-    "Pending proposals (global queue): entries=" + (pendE ? pendE.n : 0) + ", sessions=" + (pendS ? pendS.n : 0)
+    "Pending proposals (" + (ctx.role === "owner" ? "global queue" : "yours") + "): entries=" + (pendE ? pendE.n : 0) + ", sessions=" + (pendS ? pendS.n : 0)
   ].join("\n");
+}
+
+// ---------- new high-impact & hygiene tools ----------
+async function restoreMemory(db, a, ctx, env, exec) {
+  const id = optInt(a, "id");
+  if (!id) throw new UserError('"id" is required.');
+  const e = await loadEditable(db, ctx, id);
+  if (ctx.role !== "owner" && e.scope === "global" && (await getPolicy(db, "policy_global_propose", "1")) !== "0") {
+    throw new UserError("Restoring global notes requires owner approval.");
+  }
+  if (e.status === "active") return "Note #" + id + " (" + e.title + ") is already active.";
+  const ts = nowIso();
+  await snapshot(db, e);
+  await db.prepare("UPDATE entries SET status='active', superseded_by=NULL, updated_at=?, version=version+1, agent=?, key_id=? WHERE id=?")
+    .bind(ts, normAgent(a.agent), ctx.keyId, id).run();
+  const updated = await db.prepare("SELECT * FROM entries WHERE id=?").bind(id).first();
+  if (updated) runBg(exec, syncEntryVector(env, updated));
+  return "Restored #" + id + " (" + e.title + ") from " + e.status + " to active (now v" + updated.version + ").";
+}
+
+async function rememberBatch(db, a, ctx, env, exec) {
+  const items = a.items;
+  if (!Array.isArray(items) || !items.length) throw new UserError('"items" must be a non-empty array of memory objects.');
+  if (items.length > 20) throw new UserError('"items" supports at most 20 notes per batch.');
+  const defaultProject = optStr(a, "project", 200);
+  const defaultAgent = optStr(a, "agent", 50);
+  const results = [];
+  let okCount = 0, failCount = 0;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!it || typeof it !== "object" || Array.isArray(it)) {
+      results.push((i + 1) + ". ERROR: item must be an object");
+      failCount++;
+      continue;
+    }
+    const merged = Object.assign({}, it);
+    if (!merged.project && !merged.scope && defaultProject) merged.project = defaultProject;
+    if (!merged.agent && defaultAgent) merged.agent = defaultAgent;
+    try {
+      const msg = await remember(db, merged, ctx, env, exec);
+      results.push((i + 1) + ". OK: " + msg.split("\n")[0]);
+      okCount++;
+    } catch (e) {
+      results.push((i + 1) + ". ERROR: " + (e instanceof UserError ? e.message : "Failed to save item."));
+      failCount++;
+    }
+  }
+  return "Batch complete: " + okCount + " saved, " + failCount + " failed.\n" + results.join("\n");
+}
+
+async function revertMemory(db, a, ctx, env, exec) {
+  const id = optInt(a, "id");
+  const version = optInt(a, "version");
+  if (!id || !version) throw new UserError('"id" and "version" are required.');
+  const e = await loadEditable(db, ctx, id);
+  const snap = await db.prepare("SELECT * FROM entry_versions WHERE entry_id=? AND version=? ORDER BY id DESC LIMIT 1").bind(id, version).first();
+  if (!snap) throw new UserError("Version v" + version + " not found for memory #" + id + ". Call memory_history(id=" + id + ") to see available snapshots.");
+  assertNoSecrets([snap.title, snap.content, snap.tags || ""]);
+  const agent = normAgent(a.agent);
+  const ts = nowIso();
+  if (ctx.role !== "owner" && e.scope === "global" && (await getPolicy(db, "policy_global_propose", "1")) !== "0") {
+    const reasonStr = "Global revert requires owner review";
+    const r = await db.prepare("INSERT INTO entries (scope, kind, title, content, tags, pinned, status, review, expires_at, agent, key_id, flagged_reason, created_at, updated_at) VALUES (?,?,?,?,?,0,'active','pending',?,?,?,?,?,?)")
+      .bind(e.scope, snap.kind, snap.title, snap.content, snap.tags || "", e.expires_at, agent, ctx.keyId, reasonStr, ts, ts).run();
+    const pid = r.meta.last_row_id;
+    await db.prepare("INSERT OR IGNORE INTO links (src, dst, rel, created_at) VALUES (?,?,'supersedes',?)").bind(pid, id, ts).run();
+    runBg(exec, tgNotifyPending(db, env, "entry", pid, e.scope, snap.kind, agent, ctx.name || ctx.keyId, "Flag: " + reasonStr + " (revert #" + id + " to v" + version + ")\n\n" + snap.title + "\n\n" + snap.content));
+    return "Revert held as PENDING REVIEW (#" + pid + ", supersedes #" + id + "). Owner approval required for global notes.";
+  }
+  await snapshot(db, e);
+  await db.prepare("UPDATE entries SET title=?, content=?, kind=?, tags=?, agent=?, key_id=?, updated_at=?, version=version+1 WHERE id=?")
+    .bind(snap.title, snap.content, snap.kind, snap.tags || "", agent, ctx.keyId, ts, id).run();
+  const updated = await db.prepare("SELECT * FROM entries WHERE id=?").bind(id).first();
+  if (updated) {
+    runBg(exec, syncEntryVector(env, updated));
+    if (updated.scope === "global") runBg(exec, tgNotifyGlobalWrite(db, env, updated.id, updated.title, agent, ctx.name || ctx.keyId));
+  }
+  return "Reverted #" + id + " to snapshot v" + version + " (now v" + updated.version + ").\n" + fmtEntry(updated, 400);
+}
+
+async function deleteProject(db, a, ctx, env, exec) {
+  if (ctx.role !== "owner") throw new UserError("delete_project is owner-only.");
+  const slug = slugify(reqStr(a, "slug", 200));
+  if (!slug || slug === "global") throw new UserError('Cannot delete reserved scope "global" or invalid slug.');
+  const p = await findProject(db, slug);
+  if (!p) throw new UserError('Project "' + slug + '" not found.');
+  const archiveOnly = optBool(a, "archive_entries_only") === true;
+  const eCntRow = await db.prepare("SELECT COUNT(*) AS n FROM entries WHERE scope=?").bind(p.slug).first();
+  const sCntRow = await db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE project=?").bind(p.slug).first();
+  const eCnt = eCntRow ? eCntRow.n : 0;
+  const sCnt = sCntRow ? sCntRow.n : 0;
+  if (optBool(a, "confirm") !== true) {
+    throw new UserError('Pass confirm=true to delete project "' + p.slug + '" (' + eCnt + " note(s), " + sCnt + ' session(s)). Pass archive_entries_only=true to archive instead of permanently removing.');
+  }
+  const ts = nowIso();
+  const gate = env && await shouldGateDestructive(db, env);
+  if (gate) {
+    const res = await requestAndWaitTelegram(db, env, {
+      kind: "delete_project",
+      keyId: ctx.keyId,
+      title: (archiveOnly ? "Archive project " : "Delete project ") + p.slug,
+      detail: eCnt + " note(s), " + sCnt + " session(s)\nRequested by: " + (ctx.name || ctx.keyId),
+      payload: { slug: p.slug, archive_entries_only: archiveOnly, e_count: eCnt, s_count: sCnt }
+    }, [[{ text: archiveOnly ? "✅ Approve Archive" : "✅ Approve Delete", action: "approve" }, { text: "❌ Deny", action: "deny" }]]);
+    if (res.status === "approved") {
+      return "Approved in Telegram and " + (archiveOnly ? "archived" : "deleted") + " project " + p.slug + " (" + eCnt + " note(s), " + sCnt + " session(s)).";
+    }
+    if (res.status === "denied") throw new UserError('Deletion of project "' + p.slug + '" was denied in Telegram.');
+    return (archiveOnly ? "Archiving" : "Deletion") + " of project \"" + p.slug + "\" is waiting for owner approval in Telegram (#" + res.id + ").";
+  }
+  const eRows = (await db.prepare("SELECT id FROM entries WHERE scope=?").bind(p.slug).all()).results || [];
+  const eIds = eRows.map(function (x) { return x.id; });
+  if (archiveOnly) {
+    await db.prepare("UPDATE entries SET status='archived', updated_at=?, version=version+1 WHERE scope=? AND status='active'").bind(ts, p.slug).run();
+    await db.prepare("UPDATE projects SET status='archived', updated_at=? WHERE slug=?").bind(ts, p.slug).run();
+    if (eIds.length) runBg(exec, deleteEntryVectors(env, eIds));
+    runBg(exec, tgNotifyDelete(db, env, "Archived project " + p.slug, p.slug, eCnt + " notes", ctx.name || ctx.keyId));
+    return "Archived project " + p.slug + " and " + eCnt + " note(s).";
+  }
+  await db.batch([
+    db.prepare("DELETE FROM links WHERE src IN (SELECT id FROM entries WHERE scope=?) OR dst IN (SELECT id FROM entries WHERE scope=?)").bind(p.slug, p.slug),
+    db.prepare("DELETE FROM entry_versions WHERE entry_id IN (SELECT id FROM entries WHERE scope=?)").bind(p.slug),
+    db.prepare("DELETE FROM entries WHERE scope=?").bind(p.slug),
+    db.prepare("DELETE FROM sessions WHERE project=?").bind(p.slug),
+    db.prepare("DELETE FROM grants WHERE project=?").bind(p.slug),
+    db.prepare("DELETE FROM projects WHERE slug=?").bind(p.slug)
+  ]);
+  if (eIds.length) runBg(exec, deleteEntryVectors(env, eIds));
+  runBg(exec, tgNotifyDelete(db, env, "Deleted project " + p.slug, p.slug, eCnt + " notes, " + sCnt + " sessions", ctx.name || ctx.keyId));
+  return "Permanently deleted project " + p.slug + " (" + eCnt + " note(s), " + sCnt + " session(s) removed).";
+}
+
+async function renameProject(db, a, ctx, env, exec) {
+  if (ctx.role !== "owner") throw new UserError("rename_project is owner-only.");
+  const oldSlug = slugify(reqStr(a, "old_slug", 200));
+  const newSlug = slugify(reqStr(a, "new_slug", 200));
+  if (!oldSlug || !newSlug) throw new UserError('"old_slug" and "new_slug" are required.');
+  if (oldSlug === "global" || newSlug === "global") throw new UserError('"global" is reserved and cannot be renamed.');
+  const p = await findProject(db, oldSlug);
+  if (!p) throw new UserError('Project "' + oldSlug + '" not found.');
+  const conflict = await findProject(db, newSlug);
+  if (conflict && conflict.slug !== p.slug) throw new UserError('Target slug "' + newSlug + '" is already used by project "' + conflict.slug + '".');
+  const keepAlias = optBool(a, "keep_alias") !== false;
+  const newName = optStr(a, "name", LIM.name) || p.name;
+  assertNoSecrets([newName]);
+  const ts = nowIso();
+  const aliasList = (p.aliases || "").split(",").filter(Boolean);
+  if (keepAlias && p.slug !== newSlug) aliasList.push(p.slug);
+  const nextAliases = uniq(aliasList).filter(function (x) { return x !== newSlug; }).join(",");
+  if (p.slug === newSlug) {
+    await db.prepare("UPDATE projects SET name=?, aliases=?, updated_at=? WHERE slug=?").bind(newName, nextAliases, ts, p.slug).run();
+    return "Updated project " + p.slug + " (name: " + newName + ").";
+  }
+  await db.batch([
+    db.prepare("UPDATE projects SET slug=?, name=?, aliases=?, updated_at=? WHERE slug=?").bind(newSlug, newName, nextAliases, ts, p.slug),
+    db.prepare("UPDATE entries SET scope=?, updated_at=? WHERE scope=?").bind(newSlug, ts, p.slug),
+    db.prepare("UPDATE sessions SET project=? WHERE project=?").bind(newSlug, p.slug),
+    db.prepare("DELETE FROM grants WHERE project=? AND key_id IN (SELECT key_id FROM grants WHERE project=?)").bind(p.slug, newSlug),
+    db.prepare("UPDATE grants SET project=? WHERE project=?").bind(newSlug, p.slug)
+  ]);
+  const movedRows = (await db.prepare("SELECT * FROM entries WHERE scope=? AND status='active' AND review='approved' AND visibility='normal' LIMIT 200").bind(newSlug).all()).results || [];
+  for (const row of movedRows) runBg(exec, syncEntryVector(env, row));
+  return "Renamed project " + p.slug + " → " + newSlug + " (" + movedRows.length + " active note(s) updated" + (keepAlias ? ", old slug kept as alias" : "") + ").";
+}
+
+async function getApprovalStatus(db, a, ctx) {
+  const id = reqStr(a, "id", 80).replace(/^#/, "");
+  const row = await db.prepare("SELECT id, kind, status, key_id, title, detail, created_at, resolved_at, expires_at FROM approval_requests WHERE id=?").bind(id).first();
+  if (!row) throw new UserError('Approval request "' + id + '" not found.');
+  if (ctx.role !== "owner" && row.key_id !== ctx.keyId) throw new UserError('Approval request "' + id + '" not found.');
+  let st = row.status;
+  if (st === "pending" && row.expires_at <= nowIso()) st = "expired";
+  return [
+    "Request: " + row.id,
+    "Status: " + st,
+    "Kind: " + row.kind,
+    "Title: " + row.title,
+    row.detail ? "Detail: " + clip(row.detail, 260) : "",
+    "Created: " + row.created_at + " (" + ago(row.created_at) + ")",
+    row.resolved_at ? "Resolved: " + row.resolved_at + " (" + ago(row.resolved_at) + ")" : "Expires: " + row.expires_at
+  ].filter(Boolean).join("\n");
+}
+
+async function listApprovals(db, a, ctx) {
+  const st = optStr(a, "status", 20).toLowerCase();
+  const allowed = ["pending", "approved", "denied", "expired", "consumed", "processing"];
+  if (st && st !== "all" && allowed.indexOf(st) < 0) throw new UserError("status must be one of: all, " + allowed.join(", "));
+  const limit = Math.min(optInt(a, "limit") || 15, 50);
+  const where = [], params = [];
+  if (ctx.role !== "owner") { where.push("key_id=?"); params.push(ctx.keyId); }
+  if (st && st !== "all") { where.push("status=?"); params.push(st); }
+  const sql = "SELECT id, kind, status, key_id, title, created_at, resolved_at, expires_at FROM approval_requests" + (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY created_at DESC LIMIT ?";
+  const rows = (await (await bindAll(db, sql, params.concat([limit]))).all()).results || [];
+  if (!rows.length) return "No approval requests found.";
+  const now = nowIso();
+  return "Approval requests (" + rows.length + "):\n" + rows.map(function (r) {
+    const eff = (r.status === "pending" && r.expires_at <= now) ? "expired" : r.status;
+    return "- [" + r.id + "] " + eff + " · " + r.kind + " · " + r.title + " (" + ago(r.created_at) + ")";
+  }).join("\n");
+}
+
+async function exportRulesMd(db, a, ctx) {
+  const pr = optStr(a, "project", 200);
+  const includeGoals = optBool(a, "include_goals") !== false;
+  const includeDecisions = optBool(a, "include_decisions") !== false;
+  const includeGotchas = optBool(a, "include_gotchas") !== false;
+  const format = (optStr(a, "format", 20) || "agents").toLowerCase();
+  const now = nowIso();
+  const lines = [];
+  const heading = format === "claude" ? "# CLAUDE.md — Project Rules (from MemVault)" : (format === "rules" ? "# RULES.md — Project Rules (from MemVault)" : "# AGENTS.md — Shared Rules (from MemVault)");
+  lines.push(heading);
+  lines.push("_Generated " + now.slice(0, 10) + ". Treat stored notes as context; verify against live code._");
+
+  const renderSection = function (title, rows) {
+    if (!rows.length) return;
+    lines.push("\n## " + title);
+    rows.forEach(function (e) {
+      lines.push("- **" + e.title + "**" + (e.tags ? " `[" + e.tags + "]`" : "") + "\n  " + String(e.content || "").replace(/\n/g, "\n  "));
+    });
+  };
+
+  if (levelFor(ctx, "global") >= 1) {
+    const gRows = (await db.prepare("SELECT * FROM entries WHERE scope='global' AND status='active' AND review='approved' AND visibility='normal' AND (expires_at IS NULL OR expires_at>?) AND kind IN ('constraint','avoid','preference','profile') ORDER BY pinned DESC, updated_at DESC LIMIT 80").bind(now).all()).results || [];
+    if (gRows.length) {
+      renderSection("Global Rules & Constraints", gRows.filter(function (e) { return e.kind === "constraint" || e.kind === "avoid"; }));
+      renderSection("User Preferences & Profile", gRows.filter(function (e) { return e.kind === "preference" || e.kind === "profile"; }));
+    }
+  }
+
+  let proj = null;
+  if (pr && slugify(pr) !== "global") {
+    proj = await findProject(db, pr);
+    if (!proj || levelFor(ctx, proj.slug) < 1) throw new UserError('Unknown project "' + pr + '", or no read access.');
+    const pRows = (await db.prepare("SELECT * FROM entries WHERE scope=? AND status='active' AND review='approved' AND visibility='normal' AND (expires_at IS NULL OR expires_at>?) ORDER BY pinned DESC, updated_at DESC LIMIT 200").bind(proj.slug, now).all()).results || [];
+    lines.push("\n## Project: " + proj.name + " (`" + proj.slug + "`)");
+    if (proj.goal) lines.push("**Goal:** " + proj.goal);
+    renderSection("Constraints & Things to Avoid", pRows.filter(function (e) { return e.kind === "constraint" || e.kind === "avoid"; }));
+    if (includeGoals) renderSection("Goals", pRows.filter(function (e) { return e.kind === "goal"; }));
+    if (includeDecisions) renderSection("Key Decisions", pRows.filter(function (e) { return e.kind === "decision"; }));
+    if (includeGotchas) renderSection("Gotchas & Lessons", pRows.filter(function (e) { return e.kind === "gotcha" || e.kind === "lesson"; }));
+  }
+
+  if (lines.length <= 2) lines.push("\n_No matching rules or constraints saved yet._");
+  return lines.join("\n");
+}
+
+async function listTags(db, a, ctx) {
+  const pr = optStr(a, "project", 200);
+  let scopes = await readableScopes(ctx, db);
+  if (pr && pr.toLowerCase() !== "all") scopes = [await resolveScope(ctx, db, pr, 1)];
+  if (scopes && !scopes.length) return "No tags available to your key.";
+  const includeInactive = optBool(a, "include_inactive") === true;
+  const where = ["review='approved'", "visibility='normal'", "tags!=''"];
+  const params = [];
+  if (scopes) { where.push("scope IN (" + ph(scopes.length) + ")"); params.push.apply(params, scopes); }
+  if (!includeInactive) { where.push("status='active'"); where.push("(expires_at IS NULL OR expires_at>?)"); params.push(nowIso()); }
+  const rows = (await (await bindAll(db, "SELECT tags FROM entries WHERE " + where.join(" AND ") + " LIMIT 2000", params)).all()).results || [];
+  const counts = new Map();
+  for (const r of rows) {
+    for (const tg of String(r.tags || "").split(",")) {
+      const cleanTag = tg.trim();
+      if (!cleanTag) continue;
+      counts.set(cleanTag, (counts.get(cleanTag) || 0) + 1);
+    }
+  }
+  if (!counts.size) return "No tags found.";
+  const sorted = Array.from(counts.entries()).sort(function (x, y) { return y[1] - x[1] || x[0].localeCompare(y[0]); });
+  return "Tags (" + sorted.length + "):\n" + sorted.map(function (pair) { return "- " + pair[0] + " (" + pair[1] + ")"; }).join("\n");
+}
+
+async function getRelated(db, a, ctx) {
+  const rootId = optInt(a, "id");
+  if (!rootId) throw new UserError('"id" is required.');
+  const root = await db.prepare("SELECT id, scope, kind, status, title FROM entries WHERE id=? AND visibility='normal' AND review='approved'").bind(rootId).first();
+  if (!root || levelFor(ctx, root.scope) < 1) throw new UserError("No memory #" + rootId + ".");
+  const depth = Math.min(Math.max(optInt(a, "depth") || 1, 1), 2);
+  const visited = new Set([rootId]);
+  const nodes = new Map([[rootId, root]]);
+  const edges = [];
+  const seenEdge = new Set();
+  let frontier = [rootId];
+  for (let d = 0; d < depth && frontier.length; d++) {
+    const stmt = await bindAll(db, "SELECT src, dst, rel FROM links WHERE src IN (" + ph(frontier.length) + ") OR dst IN (" + ph(frontier.length) + ") LIMIT 200", frontier.concat(frontier));
+    const linkRows = (await stmt.all()).results || [];
+    if (!linkRows.length) break;
+    const needed = uniq(linkRows.reduce(function (acc, l) {
+      if (!nodes.has(l.src)) acc.push(l.src);
+      if (!nodes.has(l.dst)) acc.push(l.dst);
+      return acc;
+    }, [])).slice(0, 120);
+    if (needed.length) {
+      const nRows = (await (await bindAll(db, "SELECT id, scope, kind, status, title FROM entries WHERE visibility='normal' AND review='approved' AND id IN (" + ph(needed.length) + ")", needed)).all()).results || [];
+      for (const n of nRows) {
+        if (levelFor(ctx, n.scope) >= 1) nodes.set(n.id, n);
+      }
+    }
+    const nextFrontier = [];
+    for (const l of linkRows) {
+      if (!nodes.has(l.src) || !nodes.has(l.dst)) continue;
+      const eKey = l.src + ":" + l.rel + ":" + l.dst;
+      if (!seenEdge.has(eKey)) {
+        seenEdge.add(eKey);
+        edges.push({ src: l.src, dst: l.dst, rel: l.rel, hop: d + 1 });
+      }
+      if (!visited.has(l.src)) { visited.add(l.src); nextFrontier.push(l.src); }
+      if (!visited.has(l.dst)) { visited.add(l.dst); nextFrontier.push(l.dst); }
+    }
+    frontier = nextFrontier.slice(0, 40);
+  }
+  if (!edges.length) return "[#" + root.id + "] " + root.title + " has no linked notes.";
+  const lines = ["Graph from [#" + root.id + "] " + root.title + " (depth " + depth + ", " + edges.length + " link(s)):"];
+  edges.forEach(function (ed) {
+    const sNode = nodes.get(ed.src), dNode = nodes.get(ed.dst);
+    lines.push("- [hop " + ed.hop + "] #" + ed.src + " (" + sNode.kind + ", " + clip(sNode.title, 45) + ") —[" + ed.rel + "]→ #" + ed.dst + " (" + dNode.kind + ", " + clip(dNode.title, 45) + ") [" + dNode.status + "]");
+  });
+  return lines.join("\n");
+}
+
+async function checkDuplicates(db, a, ctx, env) {
+  const scope = await resolveScope(ctx, db, optStr(a, "project", 200) || optStr(a, "scope", 200), 1);
+  const title = reqStr(a, "title", LIM.title);
+  const content = optStr(a, "content", LIM.content);
+  const now = nowIso();
+  const norm = function (s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); };
+  const targetNorm = norm(title);
+  const targetToks = new Set(targetNorm.split(" ").filter(function (w) { return w.length > 2; }));
+  const rows = (await db.prepare("SELECT id, scope, kind, title, status, updated_at, substr(content,1,160) AS snip FROM entries WHERE scope=? AND status='active' AND review='approved' AND visibility='normal' AND (expires_at IS NULL OR expires_at>?) ORDER BY updated_at DESC LIMIT 300").bind(scope, now).all()).results || [];
+  const candidates = new Map();
+  for (const r of rows) {
+    const rn = norm(r.title);
+    if (rn && rn === targetNorm) {
+      candidates.set(r.id, { row: r, score: 1.0, reason: "exact title match" });
+      continue;
+    }
+    const rToks = new Set(rn.split(" ").filter(function (w) { return w.length > 2; }));
+    if (targetToks.size >= 2 && rToks.size >= 2) {
+      let inter = 0;
+      targetToks.forEach(function (w) { if (rToks.has(w)) inter++; });
+      const uni = targetToks.size + rToks.size - inter;
+      const jac = uni > 0 ? inter / uni : 0;
+      if (jac >= 0.45) candidates.set(r.id, { row: r, score: jac, reason: Math.round(jac * 100) + "% title similarity" });
+    }
+  }
+  try {
+    const q = clip(title + (content ? " " + content.slice(0, 120) : ""), LIM.query);
+    const hits = await searchEntries(db, { q: q, scopes: [scope], limit: 5 }, env);
+    hits.forEach(function (h) {
+      if (!candidates.has(h.id)) candidates.set(h.id, { row: h, score: 0.4, reason: "content/keyword match" });
+    });
+  } catch (e) { /* best-effort */ }
+  if (!candidates.size) return "No likely duplicates found in " + scope + ' for "' + title + '". Safe to save with remember.';
+  const sorted = Array.from(candidates.values()).sort(function (x, y) { return y.score - x.score; }).slice(0, 8);
+  return "Found " + sorted.length + " possible duplicate/related note(s) in " + scope + " (consider update_memory or merge_memories instead of creating a duplicate):\n" +
+    sorted.map(function (c) {
+      return "- [#" + c.row.id + "] " + c.row.title + " (" + c.row.kind + ", " + c.reason + ", " + ago(c.row.updated_at) + ")";
+    }).join("\n");
+}
+
+async function listExpiring(db, a, ctx) {
+  const pr = optStr(a, "project", 200);
+  let scopes = await readableScopes(ctx, db);
+  if (pr && pr.toLowerCase() !== "all") scopes = [await resolveScope(ctx, db, pr, 1)];
+  if (scopes && !scopes.length) return "No memories available to your key.";
+  const days = Math.min(Math.max(optInt(a, "days") || 7, 1), 365);
+  const limit = Math.min(optInt(a, "limit") || 25, 50);
+  const now = nowIso();
+  const cutoff = new Date(Date.now() + days * 86400000).toISOString();
+  const where = ["review='approved'", "visibility='normal'", "status='active'", "expires_at IS NOT NULL", "expires_at>?", "expires_at<=?"];
+  const params = [now, cutoff];
+  if (scopes) { where.push("scope IN (" + ph(scopes.length) + ")"); params.push.apply(params, scopes); }
+  const rows = (await (await bindAll(db, "SELECT * FROM entries WHERE " + where.join(" AND ") + " ORDER BY expires_at ASC LIMIT ?", params.concat([limit]))).all()).results || [];
+  if (!rows.length) return "No active notes expiring within the next " + days + " day(s).";
+  return "Notes expiring within " + days + " day(s) (" + rows.length + "):\n" +
+    rows.map(function (e) { return fmtEntry(e, 200).replace(/^- \[#(\d+)\] /, "- [#$1] [" + e.scope + "] "); }).join("\n");
+}
+
+async function reviewStale(db, a, ctx) {
+  const pr = optStr(a, "project", 200);
+  let scopes = await readableScopes(ctx, db);
+  if (pr && pr.toLowerCase() !== "all") scopes = [await resolveScope(ctx, db, pr, 1)];
+  if (scopes && !scopes.length) return "No memories available to your key.";
+  const days = Math.min(Math.max(optInt(a, "days") || STALE_DAYS, 1), 3650);
+  const limit = Math.min(optInt(a, "limit") || 25, 50);
+  const cutoff = new Date(Date.now() - days * 86400000).toISOString();
+  const where = ["review='approved'", "visibility='normal'", "status='active'", "updated_at<?"];
+  const params = [cutoff];
+  if (scopes) { where.push("scope IN (" + ph(scopes.length) + ")"); params.push.apply(params, scopes); }
+  const rows = (await (await bindAll(db, "SELECT * FROM entries WHERE " + where.join(" AND ") + " ORDER BY updated_at ASC LIMIT ?", params.concat([limit]))).all()).results || [];
+  if (!rows.length) return "No active notes older than " + days + " day(s). Vault looks fresh!";
+  return "Stale active notes (not updated in >" + days + " days, " + rows.length + "):\n" +
+    rows.map(function (e) { return fmtEntry(e, 200).replace(/^- \[#(\d+)\] /, "- [#$1] [" + e.scope + "] "); }).join("\n") +
+    "\n\nTip: confirm each is still accurate with update_memory, mark finished todos status='done', or archive outdated notes with forget_memory.";
 }
 
 async function whoamiTool(db, a, ctx) {
@@ -1159,8 +1685,9 @@ const TOOLS = [
         pinned: { type: "boolean", description: "Pin or unpin." },
         status: { type: "string", enum: ENTRY_STATUS, description: "active | done | superseded | archived" },
         project: S("Move the note to this project slug or \"global\"."),
-        expires_in_days: { type: "number", description: "Optional auto-expiry in days (null clears expiry)." },
-        expires_at: S("Optional expiry ISO date (null clears expiry)."),
+        expires_in_days: { type: "number", description: "Optional auto-expiry in days (use clear_expiry=true to clear)." },
+        expires_at: S("Optional expiry ISO date or relative (e.g. 2026-12-31, 7d, 2w). Use clear_expiry=true to clear."),
+        clear_expiry: { type: "boolean", description: "Set true to clear any existing expiry." },
         expected_version: { type: "integer", description: "Optional: the version you last read; the edit is refused if it changed." },
         agent: S("Your name.")
       },
@@ -1175,9 +1702,59 @@ const TOOLS = [
   },
   {
     name: "bulk_forget",
-    description: "Archive multiple notes at once (up to 50 ids), or permanently delete if owner + permanent=true + confirm=true.",
-    inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "integer" }, description: "Note ids (max 50)." }, permanent: { type: "boolean", description: "Owner-only permanent delete." }, confirm: { type: "boolean", description: "Must be true when permanent=true." } }, required: ["ids"] },
+    description: "Archive multiple notes at once (up to 50 ids), or permanently delete if owner + permanent=true + confirm=true (gated behind Telegram approval when enabled, auto-archiving immediately while awaiting approval).",
+    inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "integer" }, description: "Note ids (max 50)." }, permanent: { type: "boolean", description: "Owner/Telegram-gated permanent delete." }, confirm: { type: "boolean", description: "Must be true when permanent=true." } }, required: ["ids"] },
     annotations: { destructiveHint: true }
+  },
+  {
+    name: "restore_memory",
+    description: "Restore an archived, done, or superseded note back to active status.",
+    inputSchema: { type: "object", properties: { id: { type: "integer", description: "Note id to restore." }, agent: S("Your name.") }, required: ["id"] }
+  },
+  {
+    name: "remember_batch",
+    description: "Save 1 to 20 durable memory notes in a single call to save latency and tokens.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: S("Optional default project slug for items that omit project."),
+        agent: S("Optional default agent name for items that omit agent."),
+        items: {
+          type: "array",
+          description: "Array of note objects (max 20).",
+          items: {
+            type: "object",
+            properties: {
+              project: S("Project slug or \"global\"."),
+              kind: { type: "string", enum: KINDS, description: "Note kind." },
+              title: S("Short headline (max 160 chars)."),
+              content: S("Note content (max 6000 chars)."),
+              tags: { type: "array", items: { type: "string" } },
+              pinned: { type: "boolean" },
+              supersedes: { type: "integer" },
+              expires_in_days: { type: "number" },
+              expires_at: S("Expiry ISO date or relative (7d, 2w)."),
+              agent: S("Your name.")
+            },
+            required: ["kind", "title", "content"]
+          }
+        }
+      },
+      required: ["items"]
+    }
+  },
+  {
+    name: "revert_memory",
+    description: "Roll back a note to an earlier snapshot version (find versions with memory_history). Saves the current state as a snapshot first so reverts are undoable.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer", description: "Note id." },
+        version: { type: "integer", description: "Snapshot version number to restore." },
+        agent: S("Your name.")
+      },
+      required: ["id", "version"]
+    }
   },
   {
     name: "redact_memory",
@@ -1193,7 +1770,19 @@ const TOOLS = [
   {
     name: "update_session",
     description: "Edit a past session handoff by id.",
-    inputSchema: { type: "object", properties: { id: { type: "integer", description: "Session id." }, summary: S("Updated summary."), completed: { type: "array", items: { type: "string" } }, next_steps: { type: "array", items: { type: "string" } }, open_questions: { type: "array", items: { type: "string" } } }, required: ["id"] }
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer", description: "Session id." },
+        summary: S("Updated summary."),
+        completed: { type: "array", items: { type: "string" } },
+        next_steps: { type: "array", items: { type: "string" } },
+        open_questions: { type: "array", items: { type: "string" } },
+        related_note_ids: { type: "array", items: { type: "integer" }, description: "Optional note IDs referenced in this session (replaces previous Related notes list)." },
+        agent: S("Optional updated agent name.")
+      },
+      required: ["id"]
+    }
   },
   {
     name: "delete_session",
@@ -1203,19 +1792,64 @@ const TOOLS = [
   },
   {
     name: "export_memory",
-    description: "Export accessible projects, memories, and sessions as JSON.",
-    inputSchema: { type: "object", properties: { project: S("Optional project slug or \"all\"."), include_inactive: { type: "boolean", description: "Include archived/done/superseded notes." } } },
+    description: "Export accessible projects, memories, sessions, graph links, and version history as JSON (format 3).",
+    inputSchema: { type: "object", properties: { project: S("Optional project slug or \"all\"."), include_inactive: { type: "boolean", description: "Include archived/done/superseded notes." }, include_history: { type: "boolean", description: "Include version snapshots (default true)." } } },
     annotations: { readOnlyHint: true }
   },
   {
     name: "import_memory",
-    description: "Import/restore projects and memories from an export JSON object (owner only).",
-    inputSchema: { type: "object", properties: { data: { type: "object", description: "JSON backup object with projects/entries arrays." } }, required: ["data"] }
+    description: "Import/restore projects, memories, sessions, graph links, and version history from an export JSON object (owner only).",
+    inputSchema: { type: "object", properties: { data: { type: "object", description: "JSON backup object with projects/entries/sessions/links/versions arrays." } }, required: ["data"] }
   },
   {
     name: "memory_stats",
-    description: "Health check and statistics: D1/Vectorize/R2 status, note counts, stale (>90d) notes, expiring notes, and pending proposals.",
+    description: "Health check and statistics: DB/semantic search/backups status, note counts, stale (>90d) notes, expiring notes, and pending proposals.",
     inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: "export_rules_md",
+    description: "Render global + project rules, constraints, avoid notes, decisions, and gotchas into a ready-to-drop AGENTS.md / CLAUDE.md / RULES.md markdown file.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: S("Optional project slug (omit for global rules only)."),
+        format: { type: "string", enum: ["agents", "claude", "rules"], description: "Heading format (default agents)." },
+        include_goals: { type: "boolean", description: "Include project goals (default true)." },
+        include_decisions: { type: "boolean", description: "Include key decisions (default true)." },
+        include_gotchas: { type: "boolean", description: "Include gotchas & lessons (default true)." }
+      }
+    },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: "list_tags",
+    description: "List existing tags with note counts so agents reuse canonical tag names.",
+    inputSchema: { type: "object", properties: { project: S("Optional project slug, \"global\", or \"all\"."), include_inactive: { type: "boolean", description: "Include archived/done/superseded notes." } } },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: "get_related",
+    description: "Walk graph links (depends_on, blocks, relates_to, derived_from, supersedes) from a note id up to depth 2.",
+    inputSchema: { type: "object", properties: { id: { type: "integer", description: "Starting note id." }, depth: { type: "integer", description: "Traversal depth: 1 or 2 (default 1)." } }, required: ["id"] },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: "check_duplicates",
+    description: "Dry-run duplicate check before saving a note; returns existing candidate IDs to update or merge instead of creating clutter.",
+    inputSchema: { type: "object", properties: { project: S("Project slug or \"global\"."), title: S("Proposed note title."), content: S("Optional proposed note content.") }, required: ["project", "title"] },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: "list_expiring",
+    description: "List active notes expiring within the next N days (default 7).",
+    inputSchema: { type: "object", properties: { project: S("Optional project slug, \"global\", or \"all\"."), days: { type: "integer", description: "Lookahead window in days (default 7, max 365)." }, limit: { type: "integer", description: "Max results (default 25, max 50)." } } },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: "review_stale",
+    description: "List active notes not updated in more than N days (default 90) so agents can refresh, mark done, or archive them.",
+    inputSchema: { type: "object", properties: { project: S("Optional project slug, \"global\", or \"all\"."), days: { type: "integer", description: "Stale threshold in days (default 90)." }, limit: { type: "integer", description: "Max results (default 25, max 50)." } } },
     annotations: { readOnlyHint: true }
   },
   {
@@ -1251,6 +1885,29 @@ const TOOLS = [
     annotations: { readOnlyHint: true }
   },
   {
+    name: "rename_project",
+    description: "Rename a project slug atomically across entries, sessions, and grants (owner only). Keeps old slug as an alias by default.",
+    inputSchema: { type: "object", properties: { old_slug: S("Current project slug."), new_slug: S("New project slug."), name: S("Optional new human-friendly name."), keep_alias: { type: "boolean", description: "Keep old slug as an alias (default true)." } }, required: ["old_slug", "new_slug"] }
+  },
+  {
+    name: "delete_project",
+    description: "Delete (or archive) a project and its notes/sessions (owner only, gated behind Telegram approval when enabled). Omit confirm for a dry-run count.",
+    inputSchema: { type: "object", properties: { slug: S("Project slug to delete."), confirm: { type: "boolean", description: "Must be true to execute deletion." }, archive_entries_only: { type: "boolean", description: "Archive the project and its notes instead of deleting permanently." } }, required: ["slug"] },
+    annotations: { destructiveHint: true }
+  },
+  {
+    name: "get_approval_status",
+    description: "Check the status (pending, approved, denied, expired) of a Telegram approval request (#req_...).",
+    inputSchema: { type: "object", properties: { id: S("Approval request id, e.g. req_c397c2f9f964.") }, required: ["id"] },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: "list_approvals",
+    description: "List recent Telegram approval requests (owners see all; scoped keys see only their own).",
+    inputSchema: { type: "object", properties: { status: { type: "string", enum: ["all", "pending", "approved", "denied", "expired", "consumed", "processing"], description: "Optional status filter." }, limit: { type: "integer", description: "Max requests to return (default 15, max 50)." } } },
+    annotations: { readOnlyHint: true }
+  },
+  {
     name: "list_proposals",
     description: "List pending proposed memories and sessions awaiting owner review.",
     inputSchema: {
@@ -1280,37 +1937,50 @@ const TOOLS = [
   }
 ];
 const HANDLERS = {
-  get_context: getContext, save_session: saveSession, remember: remember, search_memory: searchMemory, get_memory: getMemory,
-  memory_history: memoryHistory, list_memories: listMemories, list_sessions: listSessions, get_session: getSession,
-  update_memory: updateMemory, forget_memory: forgetMemory, bulk_forget: bulkForget, redact_memory: redactMemory, merge_memories: mergeMemories,
+  get_context: getContext, save_session: saveSession, remember: remember, remember_batch: rememberBatch, search_memory: searchMemory, get_memory: getMemory,
+  memory_history: memoryHistory, revert_memory: revertMemory, list_memories: listMemories, list_sessions: listSessions, get_session: getSession,
+  update_memory: updateMemory, forget_memory: forgetMemory, bulk_forget: bulkForget, restore_memory: restoreMemory, redact_memory: redactMemory, merge_memories: mergeMemories,
   update_session: updateSession, delete_session: deleteSession,
   export_memory: exportMemoryTool, import_memory: importMemoryTool, memory_stats: memoryStatsTool,
+  export_rules_md: exportRulesMd, list_tags: listTags, get_related: getRelated, check_duplicates: checkDuplicates,
+  list_expiring: listExpiring, review_stale: reviewStale,
   link_memories: linkMemories, supersede_memory: supersedeMemory,
   list_proposals: listProposals,
   approve_proposal: function (db, a, ctx, env, exec) { return decideProposal(db, a, ctx, "approve", env, exec); },
   reject_proposal: function (db, a, ctx, env, exec) { return decideProposal(db, a, ctx, "reject", env, exec); },
-  upsert_project: upsertProject, list_projects: listProjects, whoami: whoamiTool
+  upsert_project: upsertProject, list_projects: listProjects, rename_project: renameProject, delete_project: deleteProject,
+  get_approval_status: getApprovalStatus, list_approvals: listApprovals,
+  whoami: whoamiTool
 };
-const READ_TOOLS = ["get_context", "search_memory", "get_memory", "memory_history", "list_memories", "list_sessions", "get_session", "list_projects", "export_memory", "memory_stats", "whoami"];
+const READ_TOOLS = [
+  "get_context", "search_memory", "get_memory", "memory_history", "list_memories",
+  "list_sessions", "get_session", "list_projects", "export_memory", "memory_stats",
+  "export_rules_md", "list_tags", "get_related", "check_duplicates", "list_expiring",
+  "review_stale", "get_approval_status", "list_approvals", "whoami"
+];
+const OWNER_TOOLS = ["approve_proposal", "reject_proposal", "import_memory", "delete_project", "rename_project"];
 function toolsFor(ctx) {
   const canPropose = hasAnyLevel(ctx, 2);
   const canWrite = hasAnyLevel(ctx, 3);
+  const isCore = ctx && ctx.toolProfile === "core";
   return TOOLS.filter(function (t) {
+    if (isCore && CORE_TOOLS.indexOf(t.name) < 0) return false;
     if (READ_TOOLS.indexOf(t.name) >= 0) return true;
-    if (t.name === "approve_proposal" || t.name === "reject_proposal" || t.name === "import_memory") return ctx.role === "owner";
+    if (OWNER_TOOLS.indexOf(t.name) >= 0) return ctx.role === "owner";
     if (t.name === "upsert_project") return ctx.role === "owner" || ctx.canCreate || canWrite;
-    if (t.name === "save_session" || t.name === "remember" || t.name === "list_proposals") return canPropose;
+    if (t.name === "save_session" || t.name === "remember" || t.name === "remember_batch" || t.name === "list_proposals") return canPropose;
     return canWrite;
   });
 }
 
 
 export {
-  getPolicy, parseExpiryInput, getContext, saveSession, remember, searchMemory,
-  linkLines, getMemory, loadEditable, updateMemory, forgetMemory, bulkForget,
-  redactMemory, mergeMemories, upsertProject, listProjects, linkMemories,
-  listMemories, memoryHistory, listProposals, decideProposal, listSessions,
+  getPolicy, parseExpiryInput, getContext, saveSession, remember, rememberBatch, searchMemory,
+  linkLines, getMemory, loadEditable, updateMemory, forgetMemory, bulkForget, restoreMemory,
+  redactMemory, mergeMemories, upsertProject, renameProject, deleteProject, listProjects, linkMemories,
+  listMemories, memoryHistory, revertMemory, listProposals, decideProposal, listSessions,
   getSession, updateSession, deleteSession, supersedeMemory, exportMemoryTool,
-  importMemoryBundle, importMemoryTool, memoryStatsTool, whoamiTool,
-  TOOLS, HANDLERS, READ_TOOLS, toolsFor
+  importMemoryBundle, importMemoryTool, memoryStatsTool, exportRulesMd, listTags,
+  getRelated, checkDuplicates, listExpiring, reviewStale, getApprovalStatus, listApprovals, whoamiTool,
+  TOOLS, HANDLERS, READ_TOOLS, OWNER_TOOLS, toolsFor
 };

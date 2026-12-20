@@ -89,6 +89,8 @@ async function route(request, env, exec) {
     const hn = request.headers.get("mcp-name");
     if (hn && body.method === "tools/call" && body.params && body.params.name !== hn) return json(rpcError(firstId, -32020, "Mcp-Name header does not match request body"), 400);
   }
+  const reqProfile = (url.searchParams.get("tools") || request.headers.get("x-memvault-tools") || env.MEMVAULT_TOOLS || "full").toLowerCase();
+  ctx.toolProfile = reqProfile === "core" ? "core" : "full";
   const responses = [];
   for (const m of msgs) {
     const r = await handleMessage(m, env, hdrVer, ctx, exec);

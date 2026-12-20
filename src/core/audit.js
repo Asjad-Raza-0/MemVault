@@ -32,6 +32,9 @@ function auditRow(db, ctx, tool, args, ok, detail) {
   else if (args.ids !== undefined) target = clip(Array.isArray(args.ids) ? args.ids.join(",") : String(args.ids), 60);
   else if (args.old_id !== undefined && args.new_id !== undefined) target = clip(args.old_id + "->" + args.new_id, 60);
   else if (args.src !== undefined && args.dst !== undefined) target = clip(args.src + "->" + args.dst, 60);
+  else if (args.old_slug !== undefined && args.new_slug !== undefined) target = clip(args.old_slug + "->" + args.new_slug, 60);
+  else if (args.target_id !== undefined) target = String(args.target_id);
+  else if (typeof args.slug === "string") target = clip(args.slug, 60);
   else if (typeof args.query === "string") target = clip(args.query, 60);
   else if (typeof args.title === "string") target = clip(args.title, 60);
   return (async function () {

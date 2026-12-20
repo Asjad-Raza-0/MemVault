@@ -15,7 +15,8 @@ async function searchEntries(db, o, env) {
   if (o.kind) { where.push("e.kind=?"); params.push(o.kind); }
   if (o.status && o.status !== "all") { where.push("e.status=?"); params.push(o.status); }
   else if (!o.status && !o.inactive) where.push("e.status='active'");
-  if (!o.inactive && o.status !== "all") { where.push("(e.expires_at IS NULL OR e.expires_at>?)"); params.push(now); }
+  const isActiveOnly = o.status === "active" || (!o.status && !o.inactive);
+  if (isActiveOnly) { where.push("(e.expires_at IS NULL OR e.expires_at>?)"); params.push(now); }
   if (o.agent) { where.push("e.agent=?"); params.push(o.agent); }
   if (o.tags && o.tags.length) {
     for (const tg of o.tags) { where.push("',' || e.tags || ',' LIKE ?"); params.push("%," + tg + ",%"); }

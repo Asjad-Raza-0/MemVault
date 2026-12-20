@@ -14,6 +14,7 @@
 <p>
   <a href="https://agent-memvault.pages.dev">Website</a> &nbsp;·&nbsp;
   <a href="docs/GUIDE.md">Full Guide</a> &nbsp;·&nbsp;
+  <a href="docs/AGENT_GUIDE.md">Agent Rules Template</a> &nbsp;·&nbsp;
   <a href="https://agent-memvault.pages.dev/docs.html">Online Docs</a> &nbsp;·&nbsp;
   <a href="https://www.npmjs.com/package/agent-memvault">npm</a> &nbsp;·&nbsp;
   <a href="https://t.me/TheMemVault_bot">Telegram Bot</a> &nbsp;·&nbsp;
@@ -35,7 +36,7 @@
 - **Zero central database:** Your memories live on **your own computer** (`~/.memvault/memvault.db` via Node.js 22.5+ built-in `node:sqlite`) or in **your own free Cloudflare account** (D1 SQLite).
 - **$0 to run:** Zero native addons, zero Docker requirement for local use, and optional 24/7 hosting on Cloudflare Workers Free.
 - **One-line auto-connect:** Connect 9 local CLIs and IDEs automatically with `agent-memvault connect all` — no manual JSON/TOML edits.
-- **Safe by default:** Automatic secret blocker (11 patterns), PII review queue, scoped `amk_` API keys with 4-tier RBAC, OAuth 2.1 + PKCE, version history with redaction, and optional **Telegram Guard** mobile approvals.
+- **Safe by default:** Automatic secret blocker (16 patterns), PII review queue, scoped `amk_` API keys with 4-tier RBAC, OAuth 2.1 + PKCE, version history with rollback & redaction, and optional **Telegram Guard** mobile approvals.
 
 ---
 
@@ -55,7 +56,7 @@ Modern AI coding assistants suffer from **session amnesia**:
   Claude Code ──┐
   Antigravity ──┤                               ┌── Local node:sqlite (~/.memvault/memvault.db)
   OpenCode ─────┼──► MemVault MCP Server ───────┤
-  Codex / CLI ──┤    (27 tools · RBAC · OAuth)  └── Cloudflare D1 (+ Workers AI · Vectorize · R2)
+  Codex / CLI ──┤    (40 tools · RBAC · OAuth)  └── Cloudflare D1 (+ Workers AI · Vectorize · R2)
   Cursor / IDE ─┘               │
                                 └──► Optional Telegram Guard (Shared Relay or Private @BotFather)
 ```
@@ -68,11 +69,12 @@ Modern AI coding assistants suffer from **session amnesia**:
 
 | Area | Highlights |
 | --- | --- |
-| **MCP Toolset (27 Tools)** | Briefing (`get_context`), capture (`remember`, `save_session`), search (`search_memory`, `list_memories`, `list_sessions`), inspection (`get_memory`, `get_session`, `memory_history`, `whoami`, `memory_stats`), curation (`update_memory`, `update_session`, `link_memories`, `supersede_memory`, `merge_memories`), safety (`forget_memory`, `bulk_forget`, `redact_memory`, `delete_session`), projects (`upsert_project`, `list_projects`), review (`list_proposals`, `approve_proposal`, `reject_proposal`), and portability (`export_memory`, `import_memory`). |
+| **MCP Toolset (40 Tools)** | Briefing (`get_context`), capture (`remember`, `remember_batch`, `save_session`), search & discovery (`search_memory`, `list_memories`, `list_tags`, `list_sessions`, `get_related`, `check_duplicates`), inspection (`get_memory`, `get_session`, `memory_history`, `whoami`, `memory_stats`, `list_expiring`, `review_stale`), curation (`update_memory`, `revert_memory`, `restore_memory`, `update_session`, `link_memories`, `supersede_memory`, `merge_memories`), safety (`forget_memory`, `bulk_forget`, `redact_memory`, `delete_session`), projects (`upsert_project`, `list_projects`, `rename_project`, `delete_project`), review & approvals (`list_proposals`, `approve_proposal`, `reject_proposal`, `get_approval_status`, `list_approvals`), and portability (`export_memory`, `import_memory`, `export_rules_md`). Use `--tools=core` (or `?tools=core`) for an ultra-lean 11-tool profile. |
+| **MCP Resources & Prompts** | Built-in resources (`memvault://rules`, `memvault://agent-guide`, `memvault://project/{slug}/brief`, `memvault://project/{slug}/rules`) and prompts (`start_session`, `wrap_up`). |
 | **11 Memory Kinds** | `decision` · `constraint` · `avoid` · `gotcha` · `lesson` · `goal` · `todo` · `preference` · `profile` · `fact` · `note` |
 | **5 Knowledge Links** | `relates_to` · `depends_on` · `supersedes` · `blocks` · `derived_from` |
 | **Role-Based Access (RBAC)** | Per-key scoped `amk_` tokens across `none` / `read` / `propose` / `write` with global, per-project, and `*` wildcard grants. Read-only keys don't even see write tools in their MCP schema. |
-| **Secret & PII Guards** | Blocks private keys, `sk-`, `amk_/amo_/amr_/amc_`, GitHub tokens, AWS `AKIA`, Google `AIza`, Slack `xox`, JWTs, Telegram bot tokens, Bearer tokens, and credential assignments. Flags emails, phones, SSN-like numbers, and Luhn-valid cards for owner review. |
+| **Secret & PII Guards** | Blocks private keys, `sk-`, Stripe live keys, `amk_/amo_/amr_/amc_`, GitHub, npm, HuggingFace, SendGrid, AWS `AKIA`, Google `AIza`, Slack `xox`, JWTs, Telegram bot tokens, DB URLs with passwords, Bearer tokens, and credential assignments. Flags emails, phones, SSN-like numbers, and Luhn-valid cards for owner review. |
 | **OAuth 2.1 & Protocol** | Speaks legacy MCP (`2024-11-05` .. `2025-11-25`) and stateless `2026-07-28`. Built-in OAuth 2.1 + PKCE + Dynamic Client Registration for Claude.ai, ChatGPT, and Lovable. |
 | **Embedded Dashboard** | Full Archive Slate workspace at `/app` with dark & light modes, `Ctrl+K` / `Cmd+K` quick jump, Overview, Memories/Sessions, interactive Knowledge Graph, Review queue, Access & Telegram settings, and System health/backups. |
 | **Optional Cloud Superpowers** | On Cloudflare Workers Free: 24/7 global HTTPS, D1 SQLite + FTS5, optional Workers AI (`@cf/baai/bge-small-en-v1.5`) + Vectorize semantic search, and optional R2 daily cron backups (`03:00 UTC`). |
@@ -137,6 +139,13 @@ npm install -g agent-memvault
 agent-memvault
 ```
 This creates `~/.memvault/config.json` (random Owner Token, mode `0600`) and `~/.memvault/memvault.db`, then opens the dashboard at **`http://127.0.0.1:3131/app`**.
+
+**Don't want to keep a terminal window open?**
+```bash
+agent-memvault start -d          # run detached in the background now
+agent-memvault service install   # auto-start silently on login (Windows/macOS/Linux)
+```
+Or pass `--via-stdio` when connecting any tool (e.g., `agent-memvault connect all --via-stdio`) so the coding agent itself wakes MemVault automatically on launch with zero background service!
 
 > Lost your Owner Token? Run `agent-memvault token`.
 
@@ -338,10 +347,12 @@ MEMORY_TOKEN=your-strong-random-token-here docker compose up -d
 
 | Command | Description |
 | --- | --- |
-| `agent-memvault` *(or `start`)* | Start the local server, dashboard, and Telegram poller (`--port`, `--host`, `--db`, `--relay`, `--no-open`). |
-| `agent-memvault connect <client>` | Auto-connect `claude`, `agy`, `opencode`, `codex`, `gemini`, `vscode`, `cursor`, `windsurf`, `claude-desktop`, or `all`. |
-| `agent-memvault configure <client>` | Print the pre-filled native one-line command without modifying anything (add `--apply` to execute). |
-| `agent-memvault stdio --url U --token T` | Bridge stdio-only MCP clients to an HTTP MemVault endpoint. |
+| `agent-memvault` *(or `start`)* | Start the local server, dashboard, and Telegram poller (`--daemon`/`-d`, `--port`, `--host`, `--db`, `--relay`, `--tools core|full`, `--no-open`). |
+| `agent-memvault service <action>` | Manage background daemon & login auto-start (`install`, `uninstall`, `status`, `start`, `stop`, `restart`, `logs`). |
+| `agent-memvault doctor` | Run a 30-second self-check (health, DB, auto-start service, MCP, tools, resources, prompts, secret scanner, Telegram status; optional `--write-test`). |
+| `agent-memvault connect <client>` | Auto-connect `claude`, `agy`, `opencode`, `codex`, `gemini`, `vscode`, `cursor`, `windsurf`, `claude-desktop`, or `all` (add `--via-stdio` for auto-start on agent launch). |
+| `agent-memvault configure <client>` | Print the pre-filled native one-line command without modifying anything (add `--apply` to execute, `--via-stdio` for stdio auto-start). |
+| `agent-memvault stdio --url U --token T` | Bridge stdio-only MCP clients to an HTTP MemVault endpoint (automatically wakes local daemon unless `--no-auto-start`). |
 | `agent-memvault deploy` | Guided deployment walkthrough for your own free Cloudflare account. |
 | `agent-memvault export --out file.json` | Export your local SQLite vault to a portable JSON file. |
 | `agent-memvault token` | Print your local Owner Token and `~/.memvault/config.json` path. |
@@ -395,7 +406,7 @@ npm test        # Runs end-to-end tests against real node:sqlite, OAuth & relay 
 ```text
 bin/agent-memvault.js   CLI entrypoint (start, connect, configure, stdio, export, deploy)
 src/entries/            Runtime entrypoints (Node.js/Docker & Cloudflare Worker)
-src/mcp/                MCP protocol handler & all 27 tools
+src/mcp/                MCP protocol handler, 40 tools, resources & prompts
 src/core/               Auth, RBAC permissions, search, vectors, audit
 src/db/                 node:sqlite D1 adapter & migration runner
 src/oauth/              OAuth 2.1 + PKCE + Dynamic Client Registration

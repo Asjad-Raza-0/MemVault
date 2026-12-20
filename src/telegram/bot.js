@@ -1,6 +1,6 @@
 // Telegram human-in-the-loop approvals, notifications, and webhook handler.
-import { LEVELS, UserError } from "../config.js";
-import { nowIso, apiJson, clip, toHex, bindAll } from "../utils.js";
+import { SERVER, STALE_DAYS, LEVELS, UserError } from "../config.js";
+import { nowIso, apiJson, clip, ago, toHex, bindAll } from "../utils.js";
 import { levelFor, lv, slugify, findProject } from "../core/permissions.js";
 import { runBg, syncEntryVector, deleteEntryVectors } from "../core/vectors.js";
 import { sha256, tokenList } from "../core/auth.js";
@@ -22,7 +22,7 @@ async function setSetting(db, k, v) {
 async function getTgConfig(db, env) {
   const settings = {
     tg_enabled: "1", tg_gate_oauth: "1", tg_gate_destructive: "1",
-    tg_notify_propose: "1", tg_notify_oauth: "1", tg_notify_global: "1", tg_notify_keys: "1", tg_notify_deletes: "1",
+    tg_notify_propose: "1", tg_notify_oauth: "1", tg_notify_global: "1", tg_notify_keys: "1", tg_notify_deletes: "1", tg_notify_lifecycle: "1",
     policy_global_propose: "1", policy_pii_propose: "1", tg_chat_id: "", tg_relay_url: "", tg_bot_token: ""
   };
   try {
@@ -190,6 +190,31 @@ async function tgNotifyDelete(db, env, actionTitle, scope, targetTitle, actor) {
     await tgSend(cfg, { chat_id: cfg.chatId, text: msg, parse_mode: "HTML" });
   } catch (e) { console.error("tgNotifyDelete", String(e)); }
 }
+async function tgNotifyLifecycle(db, env, state, detail) {
+  try {
+    const cfg = await getTgConfig(db, env);
+    if (!cfg.enabled || cfg.settings.tg_notify_lifecycle === "0") return;
+    const icon = state === "started" ? "🟢" : (state === "stopped" ? "🔴" : "⚠️");
+    const label = state === "started" ? "MemVault Online" : (state === "stopped" ? "MemVault Stopped" : "MemVault Offline Alert");
+    const msg = icon + " <b>" + esc(label) + "</b>\n" +
+      "<b>Version:</b> <code>v" + esc(SERVER.version) + "</code>\n" +
+      (detail ? esc(clip(detail, 260)) + "\n" : "") +
+      "<i>" + esc(nowIso()) + "</i>";
+    await tgSend(cfg, { chat_id: cfg.chatId, text: msg, parse_mode: "HTML" });
+  } catch (e) { console.error("tgNotifyLifecycle", String(e)); }
+}
+function formatUptime(startedIso) {
+  const start = Date.parse(startedIso || "");
+  if (isNaN(start)) return "";
+  const totalSec = Math.max(0, Math.floor((Date.now() - start) / 1000));
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  if (d > 0) return d + "d " + h + "h " + m + "m";
+  if (h > 0) return h + "h " + m + "m";
+  if (m > 0) return m + "m";
+  return totalSec + "s";
+}
 async function createApprovalRequest(db, env, req, buttons, waitMs) {
   const cfg = await getTgConfig(db, env);
   if (!cfg.enabled) return { status: "disabled" };
@@ -270,7 +295,18 @@ async function resolveApprovalRequest(db, env, id, action, source) {
     if (row.kind === "permanent_delete" && payload.entry_id && payload.prev_status) {
       await db.prepare("UPDATE entries SET status=?, updated_at=?, version=version+1 WHERE id=?").bind(payload.prev_status, ts, Number(payload.entry_id)).run();
       const restored = await db.prepare("SELECT * FROM entries WHERE id=?").bind(Number(payload.entry_id)).first();
-      if (restored) await syncEntryVector(env, restored);
+      if (restored && restored.status === "active") await syncEntryVector(env, restored);
+    } else if (row.kind === "bulk_permanent_delete" && Array.isArray(payload.entries)) {
+      for (const item of payload.entries) {
+        const eid = Number(item && item.id);
+        const prevSt = item && item.prev_status ? String(item.prev_status) : "active";
+        if (!eid) continue;
+        await db.prepare("UPDATE entries SET status=?, updated_at=?, version=version+1 WHERE id=?").bind(prevSt, ts, eid).run();
+        if (prevSt === "active") {
+          const restored = await db.prepare("SELECT * FROM entries WHERE id=?").bind(eid).first();
+          if (restored) await syncEntryVector(env, restored);
+        }
+      }
     }
     await db.prepare("UPDATE approval_requests SET status='denied', resolved_at=? WHERE id=?").bind(ts, id).run();
     await adminAudit(db, "approval_denied:" + source, id, row.title);
@@ -287,6 +323,42 @@ async function resolveApprovalRequest(db, env, id, action, source) {
         await deleteEntryVectors(env, [eid]);
       }
       summary = "✅ Deleted permanently: #" + eid + " " + (payload.title || "");
+    } else if (row.kind === "bulk_permanent_delete") {
+      const ids = Array.isArray(payload.entries) ? payload.entries.map(function (it) { return Number(it && it.id); }).filter(function (n) { return Number.isInteger(n) && n > 0; }) : [];
+      if (ids.length) {
+        const phs = ids.map(function () { return "?"; }).join(",");
+        await db.batch([
+          await bindAll(db, "DELETE FROM entries WHERE id IN (" + phs + ")", ids),
+          await bindAll(db, "DELETE FROM links WHERE src IN (" + phs + ") OR dst IN (" + phs + ")", ids.concat(ids)),
+          await bindAll(db, "DELETE FROM entry_versions WHERE entry_id IN (" + phs + ")", ids)
+        ]);
+        await deleteEntryVectors(env, ids);
+      }
+      summary = "✅ Bulk deleted permanently: " + ids.length + " note(s)";
+    } else if (row.kind === "delete_project") {
+      const slug = slugify(payload.slug || "");
+      if (slug && slug !== "global") {
+        const eRows = (await db.prepare("SELECT id FROM entries WHERE scope=?").bind(slug).all()).results || [];
+        const eIds = eRows.map(function (x) { return x.id; });
+        if (payload.archive_entries_only) {
+          await db.prepare("UPDATE entries SET status='archived', updated_at=?, version=version+1 WHERE scope=? AND status='active'").bind(ts, slug).run();
+          await db.prepare("UPDATE projects SET status='archived', updated_at=? WHERE slug=?").bind(ts, slug).run();
+          if (eIds.length) await deleteEntryVectors(env, eIds);
+          summary = "✅ Archived project " + slug + " and its " + eIds.length + " note(s)";
+        } else {
+          const stmts = [
+            db.prepare("DELETE FROM links WHERE src IN (SELECT id FROM entries WHERE scope=?) OR dst IN (SELECT id FROM entries WHERE scope=?)").bind(slug, slug),
+            db.prepare("DELETE FROM entry_versions WHERE entry_id IN (SELECT id FROM entries WHERE scope=?)").bind(slug),
+            db.prepare("DELETE FROM entries WHERE scope=?").bind(slug),
+            db.prepare("DELETE FROM sessions WHERE project=?").bind(slug),
+            db.prepare("DELETE FROM grants WHERE project=?").bind(slug),
+            db.prepare("DELETE FROM projects WHERE slug=?").bind(slug)
+          ];
+          await db.batch(stmts);
+          if (eIds.length) await deleteEntryVectors(env, eIds);
+          summary = "✅ Deleted project " + slug + " (" + eIds.length + " note(s) removed)";
+        }
+      }
     } else if (row.kind === "delete_session") {
       const sid = Number(payload.session_id);
       if (sid) await db.prepare("DELETE FROM sessions WHERE id=?").bind(sid).run();
@@ -342,7 +414,11 @@ async function applyPendingDecision(db, type, id, action, source, env, exec) {
   const ts = nowIso();
   const extra = type === "entry" ? ", updated_at='" + ts + "', version=version+1" : "";
   const r = await db.prepare("UPDATE " + table + " SET review=?" + extra + " WHERE id=? AND review='pending'").bind(action === "approve" ? "approved" : "rejected", id).run();
-  if (!r.meta.changes) return { ok: false, message: "No longer pending." };
+  if (!r.meta.changes) {
+    const existing = await db.prepare("SELECT review FROM " + table + " WHERE id=?").bind(id).first();
+    if (!existing) return { ok: false, error: "not_found", message: "Proposal " + type + " #" + id + " not found." };
+    return { ok: false, error: "already_resolved", message: "Proposal " + type + " #" + id + " is already " + existing.review + " (no longer pending)." };
+  }
   if (action === "approve") {
     if (type === "entry") {
       const links = (await db.prepare("SELECT dst FROM links WHERE src=? AND rel='supersedes'").bind(id).all()).results || [];
@@ -419,15 +495,51 @@ async function handleTelegramUpdate(u, env, cfg) {
       return;
     }
     if (!cfg.chatId || chatId !== cfg.chatId) return;
+    if (txt.indexOf("/help") === 0) {
+      const helpMsg = "🛡 <b>MemVault Bot Commands</b>\n" +
+        "/status — Server health, uptime, vault counts &amp; pending queue\n" +
+        "/health — Quick online check &amp; DB status\n" +
+        "/pending — Pending memories, sessions &amp; permission requests\n" +
+        "/id — Show your numeric Telegram Chat ID\n" +
+        "/help — Show this command list";
+      await tgCall(cfg.token, "sendMessage", { chat_id: chatId, text: helpMsg, parse_mode: "HTML" }).catch(function () {});
+      return;
+    }
+    if (txt.indexOf("/health") === 0) {
+      let dbOk = false;
+      try { await db.prepare("SELECT 1 AS x").first(); dbOk = true; } catch (e) {}
+      const up = env && env.STARTED_AT ? formatUptime(env.STARTED_AT) : "";
+      const modeLabel = env && env.LOCAL_MODE === "1" ? "Local SQLite" : "Cloudflare Workers";
+      const hMsg = (dbOk ? "🟢" : "🔴") + " <b>MemVault Health</b>\n" +
+        "DB: <b>" + (dbOk ? "ok" : "error") + "</b> · v<code>" + esc(SERVER.version) + "</code>\n" +
+        "Mode: " + esc(modeLabel) + (up ? " · Uptime: <b>" + esc(up) + "</b>" : "");
+      await tgCall(cfg.token, "sendMessage", { chat_id: chatId, text: hMsg, parse_mode: "HTML" }).catch(function () {});
+      return;
+    }
     if (txt.indexOf("/status") === 0 || txt.indexOf("/pending") === 0 || txt.indexOf("/start") === 0) {
-      const pe = await db.prepare("SELECT COUNT(*) AS n FROM entries WHERE review='pending'").first();
-      const ps = await db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE review='pending'").first();
-      const pa = await db.prepare("SELECT COUNT(*) AS n FROM approval_requests WHERE status='pending' AND expires_at>?").bind(nowIso()).first();
-      const msg = "🛡 <b>MemVault Bot</b>\n" +
-        "Pending memories: <b>" + (pe ? pe.n : 0) + "</b>\n" +
-        "Pending sessions: <b>" + (ps ? ps.n : 0) + "</b>\n" +
-        "Pending permission requests: <b>" + (pa ? pa.n : 0) + "</b>\n\n" +
-        "Commands: /status · /id";
+      const now = nowIso();
+      const soon = new Date(Date.now() + 7 * 86400000).toISOString();
+      const staleCutoff = new Date(Date.now() - STALE_DAYS * 86400000).toISOString();
+      const [pe, ps, pa, act, prj, ses, stl, expSoon, lastAud] = await Promise.all([
+        db.prepare("SELECT COUNT(*) AS n FROM entries WHERE review='pending'").first(),
+        db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE review='pending'").first(),
+        db.prepare("SELECT COUNT(*) AS n FROM approval_requests WHERE status='pending' AND expires_at>?").bind(now).first(),
+        db.prepare("SELECT COUNT(*) AS n FROM entries WHERE status='active' AND review='approved' AND visibility='normal'").first(),
+        db.prepare("SELECT COUNT(*) AS n FROM projects WHERE status!='archived'").first(),
+        db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE review='approved'").first(),
+        db.prepare("SELECT COUNT(*) AS n FROM entries WHERE status='active' AND review='approved' AND visibility='normal' AND updated_at<?").bind(staleCutoff).first(),
+        db.prepare("SELECT COUNT(*) AS n FROM entries WHERE status='active' AND review='approved' AND visibility='normal' AND expires_at IS NOT NULL AND expires_at>? AND expires_at<=?").bind(now, soon).first(),
+        db.prepare("SELECT tool, key_id, ts FROM audit_log ORDER BY id DESC LIMIT 1").first().catch(function () { return null; })
+      ]);
+      const up = env && env.STARTED_AT ? formatUptime(env.STARTED_AT) : "";
+      const modeLabel = env && env.LOCAL_MODE === "1" ? "Local SQLite" : "Cloudflare Workers";
+      const lastLine = lastAud ? ("\nLast call: <code>" + esc(lastAud.tool) + "</code> (" + esc(lastAud.key_id || "unknown") + ", " + esc(ago(lastAud.ts)) + ")") : "";
+      const msg = "🟢 <b>MemVault Online</b> (v<code>" + esc(SERVER.version) + "</code>)\n" +
+        "<b>Mode:</b> " + esc(modeLabel) + (up ? " · <b>Uptime:</b> " + esc(up) : "") + "\n" +
+        "<b>Vault:</b> " + (act ? act.n : 0) + " notes · " + (prj ? prj.n : 0) + " projects · " + (ses ? ses.n : 0) + " sessions\n" +
+        "<b>Hygiene:</b> " + (stl ? stl.n : 0) + " stale (&gt;" + STALE_DAYS + "d) · " + (expSoon ? expSoon.n : 0) + " expiring (&lt;7d)\n" +
+        "<b>Pending:</b> " + (pe ? pe.n : 0) + " memories · " + (ps ? ps.n : 0) + " sessions · " + (pa ? pa.n : 0) + " approvals" +
+        lastLine + "\n\nCommands: /status · /health · /pending · /id · /help";
       await tgCall(cfg.token, "sendMessage", { chat_id: chatId, text: msg, parse_mode: "HTML" }).catch(function () {});
     }
   }
@@ -450,7 +562,7 @@ export {
   sleep, getSetting, setSetting, getTgConfig, telegramWebhookSecret, tgCall, tgSend,
   pollSingleRelayDecision, pollAllRelayDecisions, applyCallbackData, handleTelegramUpdate,
   shouldGateDestructive, tgNotifyPending, tgNotifyOAuthConnect, tgNotifyGlobalWrite,
-  tgNotifyKeyCreated, tgNotifyDelete, createApprovalRequest, requestAndWaitTelegram,
+  tgNotifyKeyCreated, tgNotifyDelete, tgNotifyLifecycle, formatUptime, createApprovalRequest, requestAndWaitTelegram,
   maybeEscalateAccess, resolveApprovalRequest, applyPendingDecision,
   telegramWebhookRoute, dbOrNull
 };

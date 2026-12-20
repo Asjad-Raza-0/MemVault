@@ -2036,11 +2036,12 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
         ) : null),
         makeSwitch(st.tg_enabled !== '0', 'Enable Telegram guard', 'Master switch for all Telegram approval prompts and alerts.', v => saveTg({ tg_enabled: v })),
         makeSwitch(st.tg_gate_oauth !== '0', 'Require approval for OAuth sign-ins', 'Approve remote MCP connectors in Telegram without pasting your owner token in a browser.', v => saveTg({ tg_gate_oauth: v })),
-        makeSwitch(st.tg_gate_destructive !== '0', 'Require approval for destructive actions', 'Gate permanent deletes, session deletes, project creation, and write escalations.', v => saveTg({ tg_gate_destructive: v })),
+        makeSwitch(st.tg_gate_destructive !== '0', 'Require approval for destructive actions', 'Gate permanent deletes, bulk deletes, session deletes, project creation/deletion, and write escalations.', v => saveTg({ tg_gate_destructive: v })),
         makeSwitch(st.tg_notify_propose !== '0', 'Forward pending proposals', 'Send Approve and Reject buttons to Telegram when memories await review.', v => saveTg({ tg_notify_propose: v })),
         makeSwitch(st.tg_notify_global !== '0', 'Alert on global writes', 'Notify when any global memory is added or updated.', v => saveTg({ tg_notify_global: v })),
         makeSwitch(st.tg_notify_keys !== '0', 'Alert on new API keys', 'Notify with a one-tap Revoke button when a key is created.', v => saveTg({ tg_notify_keys: v })),
-        makeSwitch(st.tg_notify_deletes !== '0', 'Alert on deletes and archives', 'Notify when memories or sessions are removed.', v => saveTg({ tg_notify_deletes: v }))
+        makeSwitch(st.tg_notify_deletes !== '0', 'Alert on deletes and archives', 'Notify when memories or sessions are removed.', v => saveTg({ tg_notify_deletes: v })),
+        makeSwitch(st.tg_notify_lifecycle !== '0', 'Alert on server start / stop', 'Notify when the local MemVault server starts or shuts down.', v => saveTg({ tg_notify_lifecycle: v }))
       )
     ));
   }

@@ -167,7 +167,7 @@ async function adminRoute(request, env, path, ctx, exec) {
       const type = seg[2], id = parseInt(seg[3], 10), action = seg[4];
       if ((type !== "entry" && type !== "session") || !id || (action !== "approve" && action !== "reject")) return apiJson({ error: "bad_request" }, 400);
       const r = await applyPendingDecision(db, type, id, action, "ui", env, exec);
-      if (!r.ok) return apiJson({ error: "not_pending" }, 404);
+      if (!r.ok) return apiJson({ error: r.error || "not_pending", message: r.message }, 404);
       return apiJson({ ok: true, id: id, result: action === "approve" ? "approved" : "rejected" });
     }
     return apiJson({ error: "method_not_allowed" }, 405);
@@ -209,9 +209,10 @@ async function buildExportPayload(db) {
   const e = await db.prepare("SELECT * FROM entries ORDER BY id").all();
   const s = await db.prepare("SELECT * FROM sessions ORDER BY id").all();
   const l = await db.prepare("SELECT * FROM links ORDER BY id").all();
+  const v = await db.prepare("SELECT * FROM entry_versions ORDER BY id").all();
   const k = await db.prepare("SELECT id, name, token_hint, global_access, can_create_projects, skip_global, pack, expires_at, revoked_at, last_used_at, created_at FROM api_keys ORDER BY created_at").all();
   const g = await db.prepare("SELECT * FROM grants ORDER BY key_id, project").all();
-  return { exported_at: nowIso(), format: 3, projects: p.results || [], entries: e.results || [], sessions: s.results || [], links: l.results || [], keys: k.results || [], grants: g.results || [] };
+  return { exported_at: nowIso(), format: 3, projects: p.results || [], entries: e.results || [], sessions: s.results || [], links: l.results || [], versions: v.results || [], keys: k.results || [], grants: g.results || [] };
 }
 async function runR2Backup(env, db) {
   if (!env || !env.BACKUP_BUCKET) throw new UserError("BACKUP_BUCKET R2 binding is not configured.");
@@ -510,7 +511,7 @@ async function adminData(request, env, seg, method, ctx, exec) {
     }
     if (seg.length === 2 && method === "POST") {
       const b = await readJsonBody(request);
-      const boolKeys = ["tg_enabled", "tg_gate_oauth", "tg_gate_destructive", "tg_notify_propose", "tg_notify_oauth", "tg_notify_global", "tg_notify_keys", "tg_notify_deletes", "policy_global_propose", "policy_pii_propose"];
+      const boolKeys = ["tg_enabled", "tg_gate_oauth", "tg_gate_destructive", "tg_notify_propose", "tg_notify_oauth", "tg_notify_global", "tg_notify_keys", "tg_notify_deletes", "tg_notify_lifecycle", "policy_global_propose", "policy_pii_propose"];
       for (const k of boolKeys) {
         if (b[k] !== undefined) await setSetting(db, k, b[k] ? "1" : "0");
       }

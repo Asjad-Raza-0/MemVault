@@ -76,7 +76,7 @@ function optNonNegInt(a, k) {
   if (!Number.isInteger(n) || n < 0) throw new UserError('"' + k + '" must be a non-negative integer.');
   return n;
 }
-function parseDateFilter(raw, isEnd) {
+function parseDateFilter(raw, isEnd, isFuture) {
   if (!raw) return null;
   const s = String(raw).trim();
   const rel = /^(\d{1,4})([hdw])$/i.exec(s);
@@ -84,7 +84,7 @@ function parseDateFilter(raw, isEnd) {
     const n = Number(rel[1]);
     const unit = rel[2].toLowerCase();
     const mult = unit === "h" ? 3600000 : (unit === "d" ? 86400000 : 7 * 86400000);
-    return new Date(Date.now() - n * mult).toISOString();
+    return new Date(Date.now() + (isFuture ? 1 : -1) * n * mult).toISOString();
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
     return s + (isEnd ? "T23:59:59.999Z" : "T00:00:00.000Z");
@@ -143,13 +143,18 @@ function normAgent(v) {
 const SECRET_PATTERNS = [
   ["a private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ["an API key (sk-...)", /\bsk-[A-Za-z0-9_-]{20,}/],
+  ["a Stripe live key", /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}/],
   ["an agent-memory key or OAuth token (amk_/amo_/amr_/amc_...)", /\bam[kocr]_[A-Za-z0-9_-]{20,}/],
   ["a GitHub token", /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/],
+  ["an npm token", /\bnpm_[A-Za-z0-9]{30,}/],
+  ["a HuggingFace token", /\bhf_[A-Za-z0-9]{30,}/],
+  ["a SendGrid API key", /\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/],
   ["an AWS access key", /\bAKIA[0-9A-Z]{16}\b/],
   ["a Google API key", /\bAIza[0-9A-Za-z_-]{30,}/],
   ["a Slack token", /\bxox[abprs]-[A-Za-z0-9-]{10,}/],
   ["a JWT", /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/],
   ["a Telegram bot token", /\b\d{8,10}:[A-Za-z0-9_-]{30,}/],
+  ["a database URL with embedded password", /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s\/]+:[^@\s]{8,}@/i],
   ["a bearer token", /\bBearer\s+[A-Za-z0-9._~+\/-]{24,}/i],
   ["a credential assignment (key/token/password = value)", /\b(?:api[_-]?key|secret|token|passw(?:or)?d|pwd)\b["']?\s*[:=]\s*["']?[A-Za-z0-9\/+_.~-]{16,}/i]
 ];

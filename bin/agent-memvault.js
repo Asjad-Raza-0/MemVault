@@ -2,7 +2,7 @@
 // agent-memvault CLI — OmniRoute-style local-first persistent memory for AI agents.
 // Commands: start (default) | connect <tool> | configure <tool> | deploy | stdio | export | token | help
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, openSync, closeSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,8 +12,12 @@ import readline from "node:readline";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(__dirname, "..");
+const cliPath = resolve(pkgRoot, "bin/agent-memvault.js");
 const homeDir = resolve(homedir(), ".memvault");
 const cfgFile = resolve(homeDir, "config.json");
+const pidFile = resolve(homeDir, "memvault.pid");
+const logFile = resolve(homeDir, "memvault.log");
+const offlineAlertStamp = resolve(homeDir, ".last-offline-alert");
 
 function parseArgs(argv) {
   const args = [];
@@ -35,6 +39,8 @@ function parseArgs(argv) {
       }
     } else if (a === "-h") {
       flags.help = true;
+    } else if (a === "-d") {
+      flags.daemon = true;
     } else if (a === "-p" && argv[i + 1]) {
       flags.port = argv[++i];
     } else {
@@ -73,16 +79,266 @@ function openBrowser(url) {
   } catch { /* headless or no opener available */ }
 }
 
+function sleepMs(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function isLocalUrl(rawUrl) {
+  try {
+    const h = new URL(rawUrl).hostname.toLowerCase();
+    return h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+function toBaseUrl(rawUrl) {
+  return String(rawUrl || "").replace(/\/mcp\/?$/i, "").replace(/\/+$/, "");
+}
+
+async function isServerHealthy(baseUrl, timeoutMs = 1500) {
+  try {
+    const r = await fetch(`${toBaseUrl(baseUrl)}/health`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && j.ok && j.name === "agent-memory" ? j : null;
+  } catch {
+    return null;
+  }
+}
+
+async function waitForHealthy(baseUrl, timeoutMs = 7000, earlyExitRef = null) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (earlyExitRef && earlyExitRef.exited) return null;
+    const h = await isServerHealthy(baseUrl, 1000);
+    if (h) return h;
+    await sleepMs(200);
+  }
+  return null;
+}
+
+function readPid() {
+  try {
+    const n = parseInt(readFileSync(pidFile, "utf8").trim(), 10);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+function isProcessAlive(pid) {
+  if (!pid || !Number.isInteger(pid)) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e && e.code === "EPERM";
+  }
+}
+
+function writePid(pid) {
+  try {
+    mkdirSync(homeDir, { recursive: true });
+    writeFileSync(pidFile, String(pid) + "\n", "utf8");
+  } catch { /* ignore */ }
+}
+
+function removePidIfSelf() {
+  try {
+    if (readPid() === process.pid) unlinkSync(pidFile);
+  } catch { /* ignore */ }
+}
+
+function rotateLogIfNeeded() {
+  try {
+    mkdirSync(homeDir, { recursive: true });
+    if (existsSync(logFile) && statSync(logFile).size > 5 * 1024 * 1024) {
+      renameSync(logFile, `${logFile}.1`);
+    }
+  } catch { /* ignore */ }
+}
+
+function readLogTail(lines = 40) {
+  try {
+    if (!existsSync(logFile)) return "";
+    const raw = readFileSync(logFile, "utf8");
+    const arr = raw.trimEnd().split(/\r?\n/);
+    return arr.slice(-lines).join("\n");
+  } catch {
+    return "";
+  }
+}
+
+async function spawnDaemon(flags = {}) {
+  const cfg = loadOrCreateConfig();
+  const port = Number(flags.port || process.env.PORT || cfg.port || 3131);
+  const host = String(flags.host || process.env.HOST || cfg.host || "127.0.0.1");
+  const connectHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
+  const baseUrl = `http://${connectHost}:${port}`;
+
+  const existing = await isServerHealthy(baseUrl);
+  if (existing) {
+    return { alreadyRunning: true, url: baseUrl, pid: readPid(), health: existing };
+  }
+
+  rotateLogIfNeeded();
+  const logFd = openSync(logFile, "a");
+  const args = [cliPath, "start", "--no-open", "--background-worker", "--port", String(port), "--host", host];
+  if (flags.db) args.push("--db", String(flags.db));
+  if (flags.relay) args.push("--relay", String(flags.relay));
+  if (flags.tools) args.push("--tools", String(flags.tools));
+  if (flags.token) args.push("--token", String(flags.token));
+
+  const earlyExit = { exited: false, code: null };
+  let child;
+  try {
+    child = spawn(process.execPath, args, {
+      detached: true,
+      stdio: ["ignore", logFd, logFd],
+      windowsHide: true,
+      env: process.env
+    });
+    child.once("exit", (code) => {
+      earlyExit.exited = true;
+      earlyExit.code = code;
+    });
+    child.unref();
+  } finally {
+    closeSync(logFd);
+  }
+
+  if (child.pid) writePid(child.pid);
+  const health = await waitForHealthy(baseUrl, 7000, earlyExit);
+  if (!health) {
+    const tail = readLogTail(15);
+    throw new Error(`MemVault failed to start at ${baseUrl}.` + (tail ? `\nRecent log (${logFile}):\n${tail}` : ""));
+  }
+  return { alreadyRunning: false, url: baseUrl, pid: child.pid || readPid(), health };
+}
+
+async function stopDaemon() {
+  const pid = readPid();
+  if (!pid || !isProcessAlive(pid)) {
+    try { if (existsSync(pidFile)) unlinkSync(pidFile); } catch { /* ignore */ }
+    return { stopped: false, reason: "not_running" };
+  }
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch (e) {
+    return { stopped: false, reason: e.message };
+  }
+  const deadline = Date.now() + 3500;
+  while (Date.now() < deadline && isProcessAlive(pid)) {
+    await sleepMs(150);
+  }
+  if (isProcessAlive(pid)) {
+    try { process.kill(pid, "SIGKILL"); } catch { /* ignore */ }
+  }
+  try { if (existsSync(pidFile)) unlinkSync(pidFile); } catch { /* ignore */ }
+  return { stopped: true, pid };
+}
+
+function getServiceSpec() {
+  const plat = process.platform;
+  if (plat === "win32") {
+    const startupDir = join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+    const file = join(startupDir, "MemVault.vbs");
+    const vbsQuote = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+    const cmdLine = `"${process.execPath}" "${cliPath}" start --daemon --no-open`;
+    const content = `' Auto-start MemVault background daemon silently at login\r\nSet WshShell = CreateObject("WScript.Shell")\r\nWshShell.Run ${vbsQuote(cmdLine)}, 0, False\r\n`;
+    return { platform: "win32", kind: "Windows Startup script (hidden, no CMD window)", file, content };
+  }
+  if (plat === "darwin") {
+    const xmlEsc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const file = join(homedir(), "Library", "LaunchAgents", "io.agent-memvault.server.plist");
+    const content = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>io.agent-memvault.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${xmlEsc(process.execPath)}</string>
+    <string>${xmlEsc(cliPath)}</string>
+    <string>start</string>
+    <string>--no-open</string>
+    <string>--background-worker</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>${xmlEsc(logFile)}</string>
+  <key>StandardErrorPath</key><string>${xmlEsc(logFile)}</string>
+</dict>
+</plist>
+`;
+    return { platform: "darwin", kind: "macOS LaunchAgent", file, content };
+  }
+  const unitDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "systemd", "user");
+  const file = join(unitDir, "agent-memvault.service");
+  const content = `[Unit]
+Description=MemVault local-first MCP memory server
+After=network.target
+
+[Service]
+ExecStart="${process.execPath}" "${cliPath}" start --no-open --background-worker
+Restart=on-failure
+RestartSec=3
+StandardOutput=append:${logFile}
+StandardError=append:${logFile}
+
+[Install]
+WantedBy=default.target
+`;
+  return { platform: "linux", kind: "systemd user service", file, content };
+}
+
+function isServiceInstalled() {
+  return existsSync(getServiceSpec().file);
+}
+
+async function sendOfflineTelegramAlert(targetUrl, reason) {
+  try {
+    const cfg = loadOrCreateConfig();
+    const relayUrl = String(process.env.TELEGRAM_RELAY_URL || cfg.relayUrl || "").trim().replace(/\/+$/, "");
+    const chatId = String(process.env.TELEGRAM_CHAT_ID || cfg.telegramChatId || "").trim();
+    if (!relayUrl || !chatId) return;
+    // Rate-limit to once every 10 minutes
+    try {
+      if (existsSync(offlineAlertStamp)) {
+        const last = Number(readFileSync(offlineAlertStamp, "utf8").trim());
+        if (Number.isFinite(last) && Date.now() - last < 10 * 60000) return;
+      }
+    } catch { /* ignore */ }
+    mkdirSync(homeDir, { recursive: true });
+    writeFileSync(offlineAlertStamp, String(Date.now()), "utf8");
+    const escHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    await fetch(`${relayUrl}/api/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.timeout(3000),
+      body: JSON.stringify({
+        chat_id: chatId,
+        parse_mode: "HTML",
+        text: `⚠️ <b>MemVault Offline Alert</b>\nAn AI coding agent tried to reach <code>${escHtml(targetUrl)}</code> but MemVault is not running.\n<i>${escHtml(reason)}</i>\n\nStart it with: <code>agent-memvault start -d</code>\nAuto-start on login: <code>agent-memvault service install</code>`
+      })
+    });
+  } catch { /* best-effort alert only */ }
+}
+
 function printHelp() {
   console.log(`
 agent-memvault — Local-first persistent shared memory (MCP) for AI agents
 
 Usage:
   agent-memvault [start] [options]          Start local server + dashboard (default)
+  agent-memvault start -d                   Start in background (safe to close terminal!)
+  agent-memvault service <action>           Auto-start on login (install|uninstall|status|start|stop|restart|logs)
   agent-memvault connect <client> [opts]    One-line auto-connect (no manual file edits!)
   agent-memvault configure <client> [opts]  Print one-line command (add --apply to run it)
   agent-memvault deploy                     Guided deploy to YOUR own free Cloudflare account
-  agent-memvault stdio --url <U> --token <T>  Bridge stdio MCP clients to HTTP endpoint
+  agent-memvault doctor [opts]              Run self-check (health, MCP, tools, Telegram, optional --write-test)
+  agent-memvault stdio --url <U> --token <T>  Bridge stdio MCP clients (auto-starts local daemon!)
   agent-memvault token                      Print local owner token & config path
   agent-memvault export [--out file.json]   Export local SQLite vault to JSON
 
@@ -94,13 +350,16 @@ Connect / configure options:
   --url <url>             MCP endpoint URL (default: http://127.0.0.1:3131/mcp)
   --token <token>         API key / owner token (default: local ~/.memvault/config.json)
   --name <name>           Server name inside client config (default: memvault)
+  --via-stdio             Connect via stdio bridge so the agent auto-starts MemVault on launch
   --apply                 Auto-run native CLI command or safely update config file
 
 Start options:
+  --daemon, -d            Run detached in the background (logs to ~/.memvault/memvault.log)
   --port, -p <port>       Port to listen on (default: 3131)
   --host <host>           Host to bind (default: 127.0.0.1)
   --db <path>             SQLite DB file path (default: ~/.memvault/memvault.db)
   --relay <url>           Optional shared Telegram bot relay URL
+  --tools <core|full>     Tool profile to expose (default: full; core = 11 essential tools)
   --no-open               Do not open browser automatically
 `);
 }
@@ -109,29 +368,70 @@ async function cmdStart(flags) {
   const cfg = loadOrCreateConfig();
   const port = Number(flags.port || process.env.PORT || cfg.port || 3131);
   const host = String(flags.host || process.env.HOST || cfg.host || "127.0.0.1");
+  const connectHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
   const dbPath = String(flags.db || process.env.DB_PATH || cfg.dbPath || resolve(homeDir, "memvault.db"));
   const token = String(flags.token || process.env.MEMORY_TOKEN || cfg.token);
   const relayUrl = String(flags.relay || process.env.TELEGRAM_RELAY_URL || cfg.relayUrl || "");
+  const rawTools = String(flags.tools || process.env.MEMVAULT_TOOLS || cfg.tools || "full").toLowerCase();
+  const toolsProfile = rawTools === "core" ? "core" : "full";
+
+  if (flags.daemon) {
+    const res = await spawnDaemon({
+      port,
+      host,
+      db: flags.db || process.env.DB_PATH ? dbPath : undefined,
+      relay: flags.relay || process.env.TELEGRAM_RELAY_URL ? relayUrl : undefined,
+      tools: flags.tools || process.env.MEMVAULT_TOOLS ? toolsProfile : undefined,
+      token: flags.token || process.env.MEMORY_TOKEN ? token : undefined
+    });
+    console.log("");
+    console.log(res.alreadyRunning
+      ? `  MemVault is already running at ${res.url}/app`
+      : `  MemVault started in the background (PID ${res.pid})`);
+    console.log(`  Dashboard:    ${res.url}/app`);
+    console.log(`  MCP Endpoint: ${res.url}/mcp`);
+    console.log(`  Logs:         ${logFile}`);
+    console.log(`  Tip:          Run \`agent-memvault service install\` to auto-start on login.`);
+    console.log("");
+    if (!flags["no-open"] && !process.env.CI) openBrowser(`${res.url}/app`);
+    return;
+  }
 
   const distNode = resolve(pkgRoot, "dist/node.js");
   const modPath = existsSync(distNode) ? distNode : resolve(pkgRoot, "src/entries/node.js");
   const { startNodeServer } = await import(`file://${modPath.replace(/\\/g, "/")}`);
 
-  const srv = await startNodeServer({
-    host,
-    port,
-    dbPath,
-    memoryToken: token,
-    telegramRelayUrl: relayUrl,
-    migrationsDir: resolve(pkgRoot, "migrations"),
-    localMode: true
-  });
+  let srv;
+  try {
+    srv = await startNodeServer({
+      host,
+      port,
+      dbPath,
+      memoryToken: token,
+      telegramRelayUrl: relayUrl,
+      toolsProfile,
+      migrationsDir: resolve(pkgRoot, "migrations"),
+      localMode: true
+    });
+  } catch (e) {
+    if (e && e.code === "EADDRINUSE") {
+      const existing = await isServerHealthy(`http://${connectHost}:${port}`);
+      if (existing) {
+        console.log(`MemVault is already running at http://${connectHost}:${port}/app (MCP: http://${connectHost}:${port}/mcp).`);
+        return;
+      }
+    }
+    throw e;
+  }
+
+  if (flags["background-worker"]) writePid(process.pid);
 
   console.log("");
   console.log("  MemVault is running locally (zero data leaves your computer)");
   console.log("");
   console.log(`  Dashboard:    ${srv.url}/app`);
   console.log(`  MCP Endpoint: ${srv.url}/mcp`);
+  console.log(`  Tool Profile: ${toolsProfile}${toolsProfile === "core" ? " (11 essential tools)" : " (all tools)"}`);
   console.log(`  Database:     ${dbPath}`);
   console.log(`  Owner Token:  ${token}`);
   console.log(`  Config File:  ${cfgFile}`);
@@ -150,6 +450,10 @@ async function cmdStart(flags) {
   console.log("    agent-memvault connect cursor");
   console.log("    agent-memvault connect all       (auto-connects every detected tool)");
   console.log("");
+  console.log("  Don't want to keep this terminal open?");
+  console.log("    agent-memvault start -d          (run in background now)");
+  console.log("    agent-memvault service install   (auto-start silently at login)");
+  console.log("");
   console.log("  Press Ctrl+C to stop.");
   console.log("");
 
@@ -159,11 +463,111 @@ async function cmdStart(flags) {
 
   const shutdown = async () => {
     console.log("\nShutting down MemVault...");
+    removePidIfSelf();
     await srv.close();
     process.exit(0);
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+}
+
+async function cmdService(actionRaw, flags) {
+  const action = String(actionRaw || "status").toLowerCase();
+  const cfg = loadOrCreateConfig();
+  const port = Number(flags.port || process.env.PORT || cfg.port || 3131);
+  const host = String(flags.host || process.env.HOST || cfg.host || "127.0.0.1");
+  const baseUrl = `http://${host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host}:${port}`;
+  const spec = getServiceSpec();
+
+  if (action === "install" || action === "enable") {
+    if (pkgRoot.includes("_npx")) {
+      console.log("! Warning: MemVault appears to be running from a temporary npx cache.");
+      console.log("  Install globally first for a permanent login service: npm install -g agent-memvault");
+    }
+    mkdirSync(dirname(spec.file), { recursive: true });
+    writeFileSync(spec.file, spec.content, "utf8");
+    console.log(`✓ Installed ${spec.kind}:\n  ${spec.file}`);
+
+    if (spec.platform === "darwin") {
+      spawnSync("launchctl", ["unload", spec.file], { stdio: "ignore" });
+      const lr = spawnSync("launchctl", ["load", "-w", spec.file], { stdio: "inherit" });
+      if (lr.status !== 0) await spawnDaemon(flags);
+    } else if (spec.platform === "linux") {
+      const dr = spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" });
+      const er = dr.status === 0 ? spawnSync("systemctl", ["--user", "enable", "--now", "agent-memvault.service"], { stdio: "inherit" }) : { status: 1 };
+      if (er.status !== 0) {
+        console.log("  (systemd user bus unavailable; starting background daemon directly)");
+        await spawnDaemon(flags);
+      }
+    } else {
+      const res = await spawnDaemon(flags);
+      console.log(res.alreadyRunning
+        ? `✓ MemVault is already running at ${res.url}/app`
+        : `✓ Started background daemon now (PID ${res.pid}) at ${res.url}/app`);
+    }
+    console.log(`  Logs: ${logFile}`);
+    console.log("  MemVault will now stay running even when you close your terminal, and auto-start on login.\n");
+    return;
+  }
+
+  if (action === "uninstall" || action === "remove" || action === "disable") {
+    if (spec.platform === "darwin" && existsSync(spec.file)) {
+      spawnSync("launchctl", ["unload", "-w", spec.file], { stdio: "ignore" });
+    } else if (spec.platform === "linux" && existsSync(spec.file)) {
+      spawnSync("systemctl", ["--user", "disable", "--now", "agent-memvault.service"], { stdio: "ignore" });
+    }
+    if (existsSync(spec.file)) {
+      unlinkSync(spec.file);
+      console.log(`✓ Removed ${spec.kind}: ${spec.file}`);
+    } else {
+      console.log(`- Login service was not installed (${spec.file})`);
+    }
+    const stopped = await stopDaemon();
+    console.log(stopped.stopped ? `✓ Stopped background daemon (PID ${stopped.pid}).` : "- No background daemon PID running.");
+    return;
+  }
+
+  if (action === "start") {
+    const res = await spawnDaemon(flags);
+    console.log(res.alreadyRunning
+      ? `✓ MemVault is already running at ${res.url}/app`
+      : `✓ Started MemVault daemon (PID ${res.pid}) at ${res.url}/app (logs: ${logFile})`);
+    return;
+  }
+
+  if (action === "stop") {
+    const res = await stopDaemon();
+    if (res.stopped) console.log(`✓ Stopped MemVault daemon (PID ${res.pid}).`);
+    else console.log(`- No managed daemon PID found (${res.reason}).`);
+    return;
+  }
+
+  if (action === "restart") {
+    await stopDaemon();
+    const res = await spawnDaemon(flags);
+    console.log(`✓ Restarted MemVault daemon (PID ${res.pid}) at ${res.url}/app`);
+    return;
+  }
+
+  if (action === "logs") {
+    const tail = readLogTail(60);
+    console.log(tail || `(No logs yet at ${logFile})`);
+    return;
+  }
+
+  // status
+  const installed = existsSync(spec.file);
+  const pid = readPid();
+  const alive = isProcessAlive(pid);
+  const health = await isServerHealthy(baseUrl);
+  console.log(`\nMemVault Service Status (${spec.platform})`);
+  console.log(`  Auto-start on login: ${installed ? `installed (${spec.file})` : "not installed"}`);
+  console.log(`  Background PID:      ${pid ? `${pid} (${alive ? "alive" : "stale"})` : "(none)"}`);
+  console.log(`  Live server:         ${health ? `ONLINE (v${health.version}) at ${baseUrl}` : `OFFLINE at ${baseUrl}`}`);
+  console.log(`  Log file:            ${logFile}`);
+  if (!installed) console.log("\n  Tip: Run `agent-memvault service install` to auto-start silently at login.");
+  else if (!health) console.log("\n  Tip: Run `agent-memvault service start` to start it right now.");
+  console.log("");
 }
 
 function commandExists(bin) {
@@ -252,12 +656,34 @@ function normalizeMcpUrl(raw) {
   return String(raw || "").trim().replace(/\/+$/, "");
 }
 
-function buildClientSpec(client, name, url, token) {
+function stdioLauncher(url, token) {
+  if (!pkgRoot.includes("_npx") && existsSync(cliPath)) {
+    return { cmd: process.execPath, args: [cliPath, "stdio", "--url", url, "--token", token] };
+  }
+  const hasGlobal = commandExists("agent-memvault");
+  const cmd = hasGlobal ? "agent-memvault" : "npx";
+  const args = hasGlobal
+    ? ["stdio", "--url", url, "--token", token]
+    : ["-y", "agent-memvault", "stdio", "--url", url, "--token", token];
+  return { cmd, args };
+}
+
+function buildClientSpec(client, name, url, token, viaStdio = false) {
   const home = homedir();
   const authHeader = `Authorization: Bearer ${token}`;
   const xdgConfig = process.env.XDG_CONFIG_HOME || join(home, ".config");
+  const launcher = stdioLauncher(url, token);
 
   if (client === "claude") {
+    if (viaStdio) {
+      return {
+        label: "Claude Code (auto-start via stdio)",
+        cliBin: "claude",
+        cliArgs: ["mcp", "add", "--transport", "stdio", name, "--", launcher.cmd, ...launcher.args],
+        oneLiner: `claude mcp add --transport stdio ${name} -- ${launcher.cmd} ${launcher.args.join(" ")}`,
+        verify: "claude mcp list"
+      };
+    }
     return {
       label: "Claude Code",
       cliBin: "claude",
@@ -267,6 +693,18 @@ function buildClientSpec(client, name, url, token) {
     };
   }
   if (client === "agy") {
+    if (viaStdio) {
+      return {
+        label: "Antigravity CLI (agy) & App/IDE (auto-start via stdio)",
+        fallbackConfig: join(home, ".gemini", "config", "mcp_config.json"),
+        applyFile: (p) => mergeJsonFile(p, (o) => {
+          o.mcpServers = o.mcpServers && typeof o.mcpServers === "object" ? o.mcpServers : {};
+          o.mcpServers[name] = { command: launcher.cmd, args: launcher.args };
+        }),
+        oneLiner: `agent-memvault connect agy --via-stdio --url ${url} --token ${token}`,
+        verify: "agy mcp list"
+      };
+    }
     return {
       label: "Antigravity CLI (agy) & App/IDE",
       cliBin: "agy",
@@ -281,6 +719,15 @@ function buildClientSpec(client, name, url, token) {
     };
   }
   if (client === "gemini") {
+    if (viaStdio) {
+      return {
+        label: "Gemini CLI (auto-start via stdio)",
+        cliBin: "gemini",
+        cliArgs: ["mcp", "add", "--transport", "stdio", name, launcher.cmd, ...launcher.args],
+        oneLiner: `gemini mcp add --transport stdio ${name} ${launcher.cmd} ${launcher.args.join(" ")}`,
+        verify: "gemini mcp list"
+      };
+    }
     return {
       label: "Gemini CLI",
       cliBin: "gemini",
@@ -291,6 +738,18 @@ function buildClientSpec(client, name, url, token) {
   }
   if (client === "codex") {
     const cfgPath = join(home, ".codex", "config.toml");
+    if (viaStdio) {
+      return {
+        label: "OpenAI Codex CLI & App (auto-start via stdio)",
+        oneLiner: `agent-memvault connect codex --via-stdio --url ${url} --token ${token}`,
+        fallbackConfig: cfgPath,
+        applyFile: (p) => upsertTomlSection(p, `mcp_servers.${name}`, [
+          `command = ${JSON.stringify(launcher.cmd)}`,
+          `args = [${launcher.args.map((a) => JSON.stringify(a)).join(", ")}]`
+        ]),
+        verify: "codex mcp list"
+      };
+    }
     return {
       label: "OpenAI Codex CLI & App",
       oneLiner: `codex mcp add ${name} --url ${url} --bearer-token-env-var MEMVAULT_TOKEN`,
@@ -305,6 +764,20 @@ function buildClientSpec(client, name, url, token) {
   }
   if (client === "opencode") {
     const cfgPath = join(xdgConfig, "opencode", "opencode.json");
+    if (viaStdio) {
+      return {
+        label: "OpenCode (auto-start via stdio)",
+        oneLiner: `agent-memvault connect opencode --via-stdio --url ${url} --token ${token}`,
+        fallbackConfig: cfgPath,
+        applyFile: (p) => mergeJsonFile(p, (o) => {
+          o.mcp = o.mcp && typeof o.mcp === "object" ? o.mcp : {};
+          const entry = { type: "local", command: [launcher.cmd, ...launcher.args] };
+          if (o.mcp.servers && typeof o.mcp.servers === "object") o.mcp.servers[name] = entry;
+          else o.mcp[name] = entry;
+        }),
+        verify: "opencode mcp list"
+      };
+    }
     return {
       label: "OpenCode",
       oneLiner: `opencode mcp add ${name} --url ${url} --header "${authHeader}"`,
@@ -320,9 +793,11 @@ function buildClientSpec(client, name, url, token) {
     };
   }
   if (client === "vscode") {
-    const payload = JSON.stringify({ name, type: "http", url, headers: { Authorization: `Bearer ${token}` } });
+    const payload = viaStdio
+      ? JSON.stringify({ name, type: "stdio", command: launcher.cmd, args: launcher.args })
+      : JSON.stringify({ name, type: "http", url, headers: { Authorization: `Bearer ${token}` } });
     return {
-      label: "VS Code (GitHub Copilot)",
+      label: viaStdio ? "VS Code (GitHub Copilot, auto-start via stdio)" : "VS Code (GitHub Copilot)",
       cliBin: "code",
       cliArgs: ["--add-mcp", payload],
       oneLiner: `code --add-mcp '${payload}'`,
@@ -330,12 +805,14 @@ function buildClientSpec(client, name, url, token) {
     };
   }
   if (client === "cursor") {
-    const cfgObj = { url, headers: { Authorization: `Bearer ${token}` } };
+    const cfgObj = viaStdio
+      ? { command: launcher.cmd, args: launcher.args }
+      : { url, headers: { Authorization: `Bearer ${token}` } };
     const b64 = Buffer.from(JSON.stringify(cfgObj), "utf8").toString("base64");
     const deeplink = `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent(name)}&config=${encodeURIComponent(b64)}`;
     return {
-      label: "Cursor IDE",
-      oneLiner: `agent-memvault connect cursor --url ${url} --token ${token}`,
+      label: viaStdio ? "Cursor IDE (auto-start via stdio)" : "Cursor IDE",
+      oneLiner: `agent-memvault connect cursor${viaStdio ? " --via-stdio" : ""} --url ${url} --token ${token}`,
       deeplink,
       fallbackConfig: join(home, ".cursor", "mcp.json"),
       applyFile: (p) => mergeJsonFile(p, (o) => {
@@ -347,12 +824,14 @@ function buildClientSpec(client, name, url, token) {
   }
   if (client === "windsurf") {
     return {
-      label: "Windsurf IDE",
-      oneLiner: `agent-memvault connect windsurf --url ${url} --token ${token}`,
+      label: viaStdio ? "Windsurf IDE (auto-start via stdio)" : "Windsurf IDE",
+      oneLiner: `agent-memvault connect windsurf${viaStdio ? " --via-stdio" : ""} --url ${url} --token ${token}`,
       fallbackConfig: join(home, ".codeium", "windsurf", "mcp_config.json"),
       applyFile: (p) => mergeJsonFile(p, (o) => {
         o.mcpServers = o.mcpServers && typeof o.mcpServers === "object" ? o.mcpServers : {};
-        o.mcpServers[name] = { serverUrl: url, headers: { Authorization: `Bearer ${token}` } };
+        o.mcpServers[name] = viaStdio
+          ? { command: launcher.cmd, args: launcher.args }
+          : { serverUrl: url, headers: { Authorization: `Bearer ${token}` } };
       }),
       verify: "Windsurf → Settings → Cascade → MCP Servers"
     };
@@ -360,14 +839,14 @@ function buildClientSpec(client, name, url, token) {
   if (client === "claude-desktop") {
     const cfgPath = claudeDesktopConfigPath();
     return {
-      label: "Claude Desktop (via stdio bridge)",
+      label: "Claude Desktop (auto-start via stdio bridge)",
       oneLiner: `agent-memvault connect claude-desktop --url ${url} --token ${token}`,
       fallbackConfig: cfgPath,
       applyFile: (p) => mergeJsonFile(p, (o) => {
         o.mcpServers = o.mcpServers && typeof o.mcpServers === "object" ? o.mcpServers : {};
         o.mcpServers[name] = {
-          command: "npx",
-          args: ["-y", "agent-memvault", "stdio", "--url", url, "--token", token]
+          command: launcher.cmd,
+          args: launcher.args
         };
       }),
       verify: "Restart Claude Desktop → Settings → Developer → MCP"
@@ -413,14 +892,15 @@ function cmdConfigure(client, flags, forceApply = false) {
   const token = String(flags.token || cfg.token);
   const name = String(flags.name || "memvault").replace(/[^A-Za-z0-9_-]/g, "") || "memvault";
   const apply = Boolean(forceApply || flags.apply);
+  const viaStdio = Boolean(flags["via-stdio"]);
   const c = normalizeClient(client);
 
   if (c === "all") {
-    console.log(`\nMemVault MCP endpoint: ${url}\n`);
+    console.log(`\nMemVault MCP endpoint: ${url}${viaStdio ? " (auto-start via stdio)" : ""}\n`);
     if (apply) {
       let okCount = 0;
       for (const id of ALL_CLIENTS) {
-        const spec = buildClientSpec(id, name, url, token);
+        const spec = buildClientSpec(id, name, url, token, viaStdio);
         const cliFound = spec.cliBin && commandExists(spec.cliBin);
         const cfgDirExists = spec.fallbackConfig && existsSync(dirname(spec.fallbackConfig));
         // Auto-apply only clients detected on this machine (avoid creating random unused folders)
@@ -432,22 +912,26 @@ function cmdConfigure(client, flags, forceApply = false) {
         console.log("No supported AI tool CLI or config directory detected automatically.");
         console.log("Connect a specific tool directly, e.g.: `agent-memvault connect claude` or `agent-memvault connect agy`.");
       } else {
-        console.log(`Done! Connected ${okCount} tool(s). Restart open tools and ask: "Call get_context for this repo."\n`);
+        console.log(`Done! Connected ${okCount} tool(s). Restart open tools and ask: "Call get_context for this repo."`);
+        if (!viaStdio && isLocalUrl(url) && !isServiceInstalled()) {
+          console.log("Tip: Run `agent-memvault service install` so MemVault stays running in the background and auto-starts on login.");
+        }
+        console.log("");
       }
       return;
     }
     for (const id of ALL_CLIENTS) {
-      const spec = buildClientSpec(id, name, url, token);
+      const spec = buildClientSpec(id, name, url, token, viaStdio);
       console.log(`# ${spec.label}`);
       console.log(spec.oneLiner);
       if (spec.deeplink) console.log(`# One-click link: ${spec.deeplink}`);
       console.log("");
     }
-    console.log("Tip: Run `agent-memvault connect all` to auto-configure every detected tool without editing files.\n");
+    console.log("Tip: Run `agent-memvault connect all` to auto-configure every detected tool (add `--via-stdio` for wake-on-agent-start).\n");
     return;
   }
 
-  const spec = buildClientSpec(c, name, url, token);
+  const spec = buildClientSpec(c, name, url, token, viaStdio);
   if (!spec) {
     console.log("Specify a client: claude | agy | opencode | codex | gemini | vscode | cursor | windsurf | claude-desktop | all");
     process.exit(1);
@@ -476,31 +960,76 @@ async function cmdStdio(flags) {
   const cfg = loadOrCreateConfig();
   const url = String(flags.url || process.env.MEMVAULT_URL || `http://${cfg.host || "127.0.0.1"}:${cfg.port || 3131}/mcp`);
   const token = String(flags.token || process.env.MEMVAULT_TOKEN || cfg.token);
+  const autoStart = flags["no-auto-start"] ? false : isLocalUrl(url);
+  let targetPort = cfg.port || 3131;
+  try {
+    const parsed = new URL(url);
+    if (parsed.port) targetPort = Number(parsed.port);
+    else if (parsed.protocol === "http:") targetPort = 80;
+    else if (parsed.protocol === "https:") targetPort = 443;
+  } catch { /* ignore */ }
+  let wakePromise = null;
+
+  const ensureLocalUp = async () => {
+    if (!autoStart) return false;
+    if (!wakePromise) {
+      wakePromise = spawnDaemon({ port: targetPort, host: "127.0.0.1", token: isLocalUrl(url) ? undefined : token })
+        .then(() => true)
+        .catch((err) => {
+          process.stderr.write(`[memvault] auto-start failed: ${err.message}\n`);
+          return false;
+        })
+        .finally(() => { wakePromise = null; });
+    }
+    return wakePromise;
+  };
+
+  // Proactively wake local daemon when the coding agent launches the stdio bridge
+  if (autoStart) {
+    const up = await isServerHealthy(url, 800);
+    if (!up) await ensureLocalUp();
+  }
+
+  const postOnce = (body) => fetch(url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "accept": "application/json",
+      "authorization": `Bearer ${token}`
+    },
+    body
+  });
 
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of rl) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "accept": "application/json",
-          "authorization": `Bearer ${token}`
-        },
-        body: trimmed
-      });
+      let resp;
+      try {
+        resp = await postOnce(trimmed);
+      } catch (firstErr) {
+        if (autoStart && await ensureLocalUp()) {
+          resp = await postOnce(trimmed);
+        } else {
+          throw firstErr;
+        }
+      }
       if (resp.status === 202) continue;
       const text = await resp.text();
       if (text.trim()) process.stdout.write(text.trim() + "\n");
     } catch (e) {
+      const msg = e.message || String(e);
+      await sendOfflineTelegramAlert(url, msg);
       let id = null;
       try { id = JSON.parse(trimmed).id ?? null; } catch { /* ignore */ }
       process.stdout.write(JSON.stringify({
         jsonrpc: "2.0",
         id,
-        error: { code: -32603, message: `MemVault bridge error: ${e.message || e}` }
+        error: {
+          code: -32603,
+          message: `MemVault is not running at ${url} (${msg}). Tell the user to start it with \`agent-memvault start -d\` or enable auto-start on login with \`agent-memvault service install\`.`
+        }
       }) + "\n");
     }
   }
@@ -561,6 +1090,140 @@ async function cmdDeploy() {
   rl.close();
 }
 
+async function cmdDoctor(flags) {
+  const cfg = loadOrCreateConfig();
+  const baseUrl = String(flags.url || process.env.MEMVAULT_URL || `http://${cfg.host || "127.0.0.1"}:${flags.port || cfg.port || 3131}`).replace(/\/mcp\/?$/i, "").replace(/\/+$/, "");
+  const mcpUrl = `${baseUrl}/mcp`;
+  const token = String(flags.token || process.env.MEMVAULT_TOKEN || cfg.token);
+  const pass = (label, detail = "") => console.log(`  ✓ ${label}${detail ? ` — ${detail}` : ""}`);
+  const warn = (label, detail = "") => console.log(`  ! ${label}${detail ? ` — ${detail}` : ""}`);
+  const fail = (label, detail = "") => console.log(`  ✗ ${label}${detail ? ` — ${detail}` : ""}`);
+  let failed = 0;
+
+  console.log(`\nMemVault Doctor — checking ${baseUrl}\n`);
+
+  const rpcCall = async (method, params = {}, id = 1) => {
+    const r = await fetch(mcpUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params })
+    });
+    const text = await r.text();
+    let j = null;
+    try { j = JSON.parse(text); } catch { /* ignore */ }
+    return { status: r.status, body: j, raw: text };
+  };
+
+  // 1. Health endpoint
+  try {
+    const h = await fetch(`${baseUrl}/health`);
+    const hj = await h.json();
+    if (h.ok && hj.ok) pass("Health & DB", `v${hj.version}`);
+    else { fail("Health & DB", `HTTP ${h.status}`); failed++; }
+  } catch (e) {
+    fail("Server reachable", `Could not connect to ${baseUrl}/health (${e.message}).`);
+    console.log("  Tip: Start in background with `agent-memvault start -d` or auto-start on login with `agent-memvault service install`.\n");
+    process.exit(1);
+  }
+  if (isLocalUrl(baseUrl)) {
+    if (isServiceInstalled()) pass("Auto-start service", `installed (${getServiceSpec().kind})`);
+    else warn("Auto-start service", "not installed (run `agent-memvault service install` so MemVault stays running after closing terminal)");
+  }
+
+  // 2. MCP initialize & capabilities
+  const init = await rpcCall("initialize", { protocolVersion: "2025-11-25" }, 1);
+  if (init.status === 200 && init.body?.result?.serverInfo) {
+    const caps = Object.keys(init.body.result.capabilities || {}).join(", ");
+    pass("MCP initialize", `${init.body.result.serverInfo.title} v${init.body.result.serverInfo.version} (${caps})`);
+  } else {
+    fail("MCP initialize", init.status === 401 ? "401 Unauthorized — check --token" : `HTTP ${init.status}`);
+    failed++;
+  }
+
+  // 3. Tools, resources, prompts
+  const tRes = await rpcCall("tools/list", {}, 2);
+  if (tRes.status === 200 && Array.isArray(tRes.body?.result?.tools)) {
+    pass("MCP tools/list", `${tRes.body.result.tools.length} tools exposed`);
+  } else { fail("MCP tools/list", `HTTP ${tRes.status}`); failed++; }
+
+  const rRes = await rpcCall("resources/list", {}, 3);
+  if (rRes.status === 200 && Array.isArray(rRes.body?.result?.resources)) {
+    pass("MCP resources/list", `${rRes.body.result.resources.length} static resource(s)`);
+  } else { warn("MCP resources/list", `HTTP ${rRes.status}`); }
+
+  const pRes = await rpcCall("prompts/list", {}, 4);
+  if (pRes.status === 200 && Array.isArray(pRes.body?.result?.prompts)) {
+    pass("MCP prompts/list", `${pRes.body.result.prompts.length} prompt(s)`);
+  } else { warn("MCP prompts/list", `HTTP ${pRes.status}`); }
+
+  // 4. whoami + memory_stats
+  const who = await rpcCall("tools/call", { name: "whoami", arguments: {} }, 5);
+  if (who.status === 200 && !who.body?.result?.isError) {
+    const first = (who.body.result.content?.[0]?.text || "").split("\n")[1] || "ok";
+    pass("MCP whoami", first);
+  } else { fail("MCP whoami", who.body?.result?.content?.[0]?.text || `HTTP ${who.status}`); failed++; }
+
+  const stats = await rpcCall("tools/call", { name: "memory_stats", arguments: {} }, 6);
+  if (stats.status === 200 && !stats.body?.result?.isError) {
+    const lines = (stats.body.result.content?.[0]?.text || "").split("\n");
+    pass("MCP memory_stats", lines[0] || "ok");
+  } else { fail("MCP memory_stats", `HTTP ${stats.status}`); failed++; }
+
+  // 5. Telegram status (owner token only)
+  try {
+    const tg = await fetch(`${baseUrl}/api/telegram`, { headers: { authorization: `Bearer ${token}` } });
+    if (tg.ok) {
+      const tj = await tg.json();
+      if (tj.configured && tj.chat_id_set && tj.settings?.tg_enabled !== "0") {
+        pass("Telegram Guard", `enabled (${tj.mode} mode)`);
+      } else {
+        warn("Telegram Guard", `not fully configured (mode: ${tj.mode}, chat_id_set: ${tj.chat_id_set})`);
+      }
+    } else if (tg.status === 403) {
+      warn("Telegram Guard", "skipped (scoped non-owner key)");
+    }
+  } catch { warn("Telegram Guard", "could not inspect /api/telegram"); }
+
+  // 6. Optional secret-guard dry-run (always blocked, nothing saved!)
+  const secTest = await rpcCall("tools/call", {
+    name: "remember",
+    arguments: { project: "global", kind: "note", title: "Doctor Secret Check", content: "sk-doctor_fake_test_key_0000000000000000" }
+  }, 7);
+  if (secTest.body?.result?.isError && /Not saved/i.test(secTest.body.result.content?.[0]?.text || "")) {
+    pass("Secret scanner", "blocked fake sk-... key on write");
+  } else {
+    warn("Secret scanner", "could not verify write rejection (read-only key or unexpected response)");
+  }
+
+  // 7. Optional --write-test (creates and cleans up a temporary smoke note in global? No, only if explicitly requested!)
+  if (flags["write-test"]) {
+    const slug = "memvault-doctor-check";
+    const up = await rpcCall("tools/call", { name: "upsert_project", arguments: { slug, name: "Doctor Check" } }, 8);
+    if (up.body?.result?.isError) {
+      fail("Write test (create project)", up.body.result.content?.[0]?.text || "error");
+      failed++;
+    } else {
+      const rem = await rpcCall("tools/call", { name: "remember", arguments: { project: slug, kind: "note", title: "Doctor ping", content: "Self-check note." } }, 9);
+      const idMatch = /#(\d+)/.exec(rem.body?.result?.content?.[0]?.text || "");
+      if (rem.body?.result?.isError || !idMatch) {
+        fail("Write test (remember)", rem.body?.result?.content?.[0]?.text || "error");
+        failed++;
+      } else {
+        const del = await rpcCall("tools/call", { name: "delete_project", arguments: { slug, confirm: true } }, 10);
+        if (!del.body?.result?.isError) pass("Write/delete round-trip", `created #${idMatch[1]} and cleaned up ${slug}`);
+        else warn("Write/delete round-trip", del.body?.result?.content?.[0]?.text || "cleanup queued");
+      }
+    }
+  }
+
+  console.log("");
+  if (failed) {
+    console.log(`Doctor finished with ${failed} failure(s).\n`);
+    process.exit(1);
+  }
+  console.log("All checks passed! MemVault is healthy and ready.\n");
+}
+
 const { args, flags } = parseArgs(process.argv.slice(2));
 const cmd = (args[0] || "start").toLowerCase();
 
@@ -568,10 +1231,14 @@ if (flags.help || cmd === "help") {
   printHelp();
 } else if (cmd === "start" || cmd === "serve") {
   cmdStart(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
+} else if (cmd === "service" || cmd === "daemon") {
+  cmdService(args[1] || "status", flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "connect") {
   cmdConfigure(args[1] || "all", flags, true);
 } else if (cmd === "configure" || cmd === "config") {
   cmdConfigure(args[1] || "all", flags, false);
+} else if (cmd === "doctor" || cmd === "check") {
+  cmdDoctor(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "stdio") {
   cmdStdio(flags).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "export") {

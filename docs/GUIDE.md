@@ -51,7 +51,7 @@ Every time you start a new chat or switch between AI coding tools, the model sta
              ┌──────────────────────────────────┐
              │      MemVault MCP Server         │
              │  Streamable HTTP (stateless)     │
-             │  27 tools · RBAC · Secret Guard  │
+             │  40 tools · RBAC · Secret Guard  │
              │  Embedded Dashboard (/app)       │
              └───────┬──────────────────┬───────┘
                      ▼                  ▼

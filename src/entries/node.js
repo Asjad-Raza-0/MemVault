@@ -7,6 +7,7 @@ import { openSqliteD1 } from "../db/sqlite.js";
 import { runMigrations } from "../db/migrate.js";
 import { route } from "../router.js";
 import { startTelegramLoop } from "../telegram/polling.js";
+import { tgNotifyLifecycle } from "../telegram/bot.js";
 import { nowIso, ph, bindAll } from "../utils.js";
 import { json, rpcError } from "../utils.js";
 
@@ -78,6 +79,8 @@ export async function startNodeServer(opts = {}) {
   const dbPath = opts.dbPath || process.env.DB_PATH || "./memvault.db";
   const publicUrl = opts.publicUrl || process.env.PUBLIC_URL || "";
   const memoryToken = opts.memoryToken || process.env.MEMORY_TOKEN || "";
+  const rawToolsProfile = String(opts.toolsProfile || process.env.MEMVAULT_TOOLS || "full").toLowerCase();
+  const toolsProfile = rawToolsProfile === "core" ? "core" : "full";
   const migrationsDir = resolveMigrationsDir(opts.migrationsDir);
 
   if (!memoryToken || memoryToken.length < 16) {
@@ -95,6 +98,8 @@ export async function startNodeServer(opts = {}) {
     TELEGRAM_CHAT_ID: opts.telegramChatId || process.env.TELEGRAM_CHAT_ID || "",
     TELEGRAM_RELAY_URL: opts.telegramRelayUrl || process.env.TELEGRAM_RELAY_URL || "",
     OAUTH_REDIRECT_ALLOW: opts.oauthRedirectAllow || process.env.OAUTH_REDIRECT_ALLOW || "",
+    MEMVAULT_TOOLS: toolsProfile,
+    STARTED_AT: nowIso(),
     LOCAL_MODE: opts.localMode === false ? "0" : "1"
   };
 
@@ -131,6 +136,9 @@ export async function startNodeServer(opts = {}) {
   const addr = server.address();
   const actualPort = typeof addr === "object" && addr ? addr.port : port;
   const url = publicUrl || `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${actualPort}`;
+  if (opts.enableTelegram !== false) {
+    exec.waitUntil(tgNotifyLifecycle(db, env, "started", `Listening at ${url} (tool profile: ${toolsProfile})`));
+  }
 
   return {
     server,
@@ -140,6 +148,12 @@ export async function startNodeServer(opts = {}) {
     port: actualPort,
     appliedMigrations: applied,
     async close() {
+      if (opts.enableTelegram !== false) {
+        await Promise.race([
+          tgNotifyLifecycle(db, env, "stopped", `Server at ${url} shut down cleanly.`),
+          new Promise((r) => setTimeout(r, 3000))
+        ]).catch(() => {});
+      }
       stopTelegram();
       clearInterval(maintTimer);
       await new Promise((r) => server.close(() => r()));
