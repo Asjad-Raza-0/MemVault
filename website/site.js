@@ -317,4 +317,85 @@ Steps:
       a.addEventListener('click', () => { tocDetails.open = false; });
     });
   }
+
+  // Demo video controls (muted autoplay by default, unmute & fullscreen buttons synced)
+  const demoVideo = document.getElementById('demo-video');
+  const playBtn = document.getElementById('demo-play-btn');
+  const muteBtn = document.getElementById('demo-mute-btn');
+  const fsBtn = document.getElementById('demo-fs-btn');
+  if (demoVideo) {
+    const playIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+    const pauseIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
+    const mutedIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>';
+    const soundIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+
+    // Always start muted by default
+    demoVideo.muted = true;
+    demoVideo.defaultMuted = true;
+
+    const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      demoVideo.removeAttribute('autoplay');
+      demoVideo.pause();
+    }
+
+    const syncPlay = () => {
+      if (!playBtn) return;
+      const playing = !demoVideo.paused && !demoVideo.ended;
+      playBtn.innerHTML = `${playing ? pauseIcon : playIcon}<span>${playing ? 'Pause' : 'Play'}</span>`;
+      playBtn.setAttribute('aria-label', playing ? 'Pause demo video' : 'Play demo video');
+      playBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    };
+
+    const syncMute = () => {
+      if (!muteBtn) return;
+      const isMuted = demoVideo.muted || demoVideo.volume === 0;
+      muteBtn.innerHTML = `${isMuted ? mutedIcon : soundIcon}<span>${isMuted ? 'Turn sound on' : 'Mute sound'}</span>`;
+      muteBtn.setAttribute('aria-label', isMuted ? 'Turn sound on' : 'Mute sound');
+      muteBtn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+      muteBtn.classList.toggle('vid-btn-accent', isMuted);
+    };
+
+    if (playBtn) {
+      playBtn.addEventListener('click', () => {
+        if (demoVideo.paused || demoVideo.ended) {
+          demoVideo.play().catch(() => {});
+        } else {
+          demoVideo.pause();
+        }
+      });
+    }
+
+    if (muteBtn) {
+      muteBtn.addEventListener('click', () => {
+        if (demoVideo.muted || demoVideo.volume === 0) {
+          demoVideo.muted = false;
+          if (demoVideo.volume === 0) demoVideo.volume = 1;
+          if (demoVideo.paused) demoVideo.play().catch(() => {});
+        } else {
+          demoVideo.muted = true;
+        }
+        syncMute();
+      });
+    }
+
+    if (fsBtn) {
+      fsBtn.addEventListener('click', () => {
+        if (demoVideo.requestFullscreen) {
+          demoVideo.requestFullscreen().catch(() => {});
+        } else if (demoVideo.webkitRequestFullscreen) {
+          demoVideo.webkitRequestFullscreen();
+        } else if (demoVideo.webkitEnterFullscreen) {
+          demoVideo.webkitEnterFullscreen();
+        }
+      });
+    }
+
+    demoVideo.addEventListener('play', syncPlay);
+    demoVideo.addEventListener('pause', syncPlay);
+    demoVideo.addEventListener('ended', syncPlay);
+    demoVideo.addEventListener('volumechange', syncMute);
+    syncPlay();
+    syncMute();
+  }
 })();

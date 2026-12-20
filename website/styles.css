@@ -404,6 +404,87 @@ code {
   background: var(--ink-surface);
 }
 
+/* Demo Video Showcase */
+#demo { padding: 48px 0 54px; }
+.demo-intro { max-width: none; margin-bottom: 18px; }
+.demo-intro h2 { max-width: none; }
+.video-frame {
+  border: 1px solid var(--border-hi);
+  border-radius: var(--r);
+  background: var(--ink-bg);
+  overflow: hidden;
+  box-shadow: 0 22px 60px rgba(20, 20, 19, 0.14);
+}
+[data-theme="dark"] .video-frame {
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.42);
+}
+.video-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--ink-bg);
+}
+.video-stage video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--ink-bg);
+}
+.video-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--ink-border);
+  background: var(--ink-surface);
+}
+.video-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.vid-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 0;
+  border: 1px solid var(--ink-border);
+  background: var(--ink-bg);
+  color: var(--ink-fg);
+  font: 500 13px/1 var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.vid-btn:hover {
+  background: #262420;
+  border-color: var(--ink-muted);
+}
+.vid-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.vid-btn-accent {
+  border-color: var(--ink-acc);
+  color: var(--ink-fg);
+}
+.vid-btn-accent:hover {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--acc-ink);
+}
+.video-meta {
+  font: 12px/1.4 var(--mono);
+  color: var(--ink-subtle);
+}
+
 /* Flow & Editorial Splits */
 .flow-split {
   display: grid;
@@ -810,6 +891,7 @@ td.good { color: var(--ok); font-weight: 600; }
 }
 
 @media (max-width: 860px) {
+  #demo { padding: 44px 0; }
   .nav-links { display: none; }
   .menu-toggle { display: inline-flex; }
   .hero-grid,

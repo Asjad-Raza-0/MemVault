@@ -20,6 +20,7 @@
       <span>MemVault</span>
     </a>
     <nav class="nav-links" aria-label="Primary navigation">
+      <a href="#demo">Demo</a>
       <a href="#tokens">Tokens</a>
       <a href="#setup">Connect</a>
       <a href="#prompts">Prompts</a>
@@ -38,6 +39,7 @@
   </div>
   <div id="mobile-drawer" class="mobile-drawer">
     <nav aria-label="Mobile navigation">
+      <a href="#demo">Watch 24s demo</a>
       <a href="#tokens">Where to get your token</a>
       <a href="#setup">Connect any client</a>
       <a href="#prompts">Coding-agent prompts</a>
@@ -81,6 +83,40 @@
           <div class="cmd-out">Dashboard: http://127.0.0.1:3131/app</div>
           <div class="cmd-out">MCP URL:   http://127.0.0.1:3131/mcp</div>
           <div class="cmd-out">Token:     mv_... (saved in ~/.memvault/)</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 1b. Side-by-Side Demo Video (Warm Stone) -->
+  <section id="demo" class="band band-stone">
+    <div class="wrap">
+      <div class="section-intro demo-intro">
+        <h2>Without MemVault vs. with MemVault, in 24 seconds</h2>
+        <p>Same repo (<code>checkout-api</code>), same switch from Claude Code to Cursor. Plays muted by default — turn sound on or expand fullscreen below.</p>
+      </div>
+      <div class="video-frame">
+        <div class="video-stage">
+          <video id="demo-video" src="assets/memvault-demo.mp4" poster="assets/memvault-demo.jpg" muted autoplay loop playsinline controls preload="metadata" aria-label="24-second 1080p MemVault comparison video showing a coding agent session without MemVault followed by the same handoff with MemVault">
+            Your browser does not support embedded MP4 video. <a href="assets/memvault-demo.mp4">Download the 1080p demo video</a>.
+          </video>
+        </div>
+        <div class="video-bar">
+          <div class="video-controls">
+            <button id="demo-play-btn" class="vid-btn" type="button" aria-label="Pause demo video" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              <span>Pause</span>
+            </button>
+            <button id="demo-mute-btn" class="vid-btn vid-btn-accent" type="button" aria-label="Turn sound on" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>
+              <span>Turn sound on</span>
+            </button>
+            <button id="demo-fs-btn" class="vid-btn" type="button" aria-label="Open video fullscreen">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+              <span>Fullscreen</span>
+            </button>
+          </div>
+          <div class="video-meta">1080p · 0:24 · Muted by default · Music: Sascha Ende, ende.app (CC BY 4.0)</div>
         </div>
       </div>
     </div>

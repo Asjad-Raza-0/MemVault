@@ -23,7 +23,10 @@
 
 <br />
 
-<img src="docs/assets/connect-demo.gif" alt="MemVault 60-second install, connect all tools, verify, and cross-tool handoff demo" width="900" />
+<a href="https://agent-memvault.pages.dev/assets/memvault-demo-30s.mp4">
+  <img src="docs/assets/connect-demo.gif" alt="MemVault 30-second detailed demo: without MemVault vs auto-connect, with MemVault handoff, and guardrails" width="900" />
+</a>
+<p><sub><strong>30s 1080p demo (with audio):</strong> click the preview above to watch in Full HD — or <a href="https://agent-memvault.pages.dev/#demo">watch on the website</a> · <a href="docs/assets/memvault-demo-30s.mp4">MP4 in repo</a>.</sub></p>
 
 </div>
 
