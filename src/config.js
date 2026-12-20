@@ -6,7 +6,7 @@
 // Speaks the legacy handshake (2024-11-05 .. 2025-11-25) and the stateless 2026-07-28 revision.
 // Auth: the owner token(s) in env (MEMORY_TOKEN, MEMORY_TOKEN_2) = owner; scoped agent keys (amk_...) live in D1.
 
-const SERVER = { name: "agent-memory", title: "MemVault", version: "3.4.1" };
+const SERVER = { name: "agent-memory", title: "MemVault", version: "3.5.0" };
 const LEGACY = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 const MODERN = "2026-07-28";
 const SUPPORTED = LEGACY.concat([MODERN]);

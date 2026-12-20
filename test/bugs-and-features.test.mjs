@@ -602,9 +602,11 @@ test("update checker, direct Telegram update alerts, and local backups API", asy
   assert.equal(trav.status, 404);
 });
 
-test("CLI token --raw, bare flag safety, and bare-origin MCP URL normalization", async (t) => {
+test("CLI token --raw, MEMORY_TOKEN override consistency, bare flag safety, and bare-origin MCP URL normalization", async (t) => {
   const dir = mkdtempSync(resolve(tmpdir(), "memvault-cli-flags-"));
   const env = Object.assign({}, process.env, { HOME: dir, USERPROFILE: dir });
+  delete env.MEMORY_TOKEN;
+  delete env.MEMVAULT_TOKEN;
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
   const { stdout: fullTok } = await execFileAsync(process.execPath, ["bin/agent-memvault.js", "token"], { env, encoding: "utf8" });
@@ -614,6 +616,13 @@ test("CLI token --raw, bare flag safety, and bare-origin MCP URL normalization",
   const { stdout: rawTok } = await execFileAsync(process.execPath, ["bin/agent-memvault.js", "token", "--raw"], { env, encoding: "utf8" });
   const tok = rawTok.trim();
   assert.match(tok, /^mv_[A-Za-z0-9_-]{20,}$/);
+
+  // When MEMORY_TOKEN is set, `agent-memvault token` must match `start` and warn clearly
+  const overrideEnv = Object.assign({}, env, { MEMORY_TOKEN: "mv_override_token_1234567890" });
+  const { stdout: ovOut } = await execFileAsync(process.execPath, ["bin/agent-memvault.js", "token"], { env: overrideEnv, encoding: "utf8" });
+  assert.match(ovOut, /Owner Token:\s+mv_override_token_1234567890/);
+  assert.match(ovOut, /Overridden by MEMORY_TOKEN/);
+  assert.ok(ovOut.includes(`Config Token: ${tok}`));
 
   // Bare --token without value must NOT become "true"
   const { stdout: cfgOut } = await execFileAsync(process.execPath, ["bin/agent-memvault.js", "configure", "claude", "--url", "https://example.workers.dev", "--token"], { env, encoding: "utf8" });

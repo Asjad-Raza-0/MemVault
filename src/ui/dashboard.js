@@ -63,7 +63,7 @@ body{
 
 /* Shell */
 #app{display:grid;grid-template-columns:236px 1fr;grid-template-rows:54px 1fr;height:100%;padding-top:env(safe-area-inset-top)}
-aside{
+#app > aside{
   grid-row:1/3;background:var(--surface);border-right:1px solid var(--border);
   display:flex;flex-direction:column;min-height:0;padding:14px 12px 12px;gap:18px;
 }
@@ -279,32 +279,120 @@ pre.code{
 .health-item b{display:block;font-size:13px;font-weight:600}
 .health-item span{display:block;font-size:12px;color:var(--muted)}
 
-/* Graph view */
+/* Graph view — deep-space star observatory */
 .graph-wrap{
-  position:relative;width:100%;height:100%;
-  background-color:var(--bg);
-  background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);
-  background-size:24px 24px;
+  position:relative;width:100%;height:100%;overflow:hidden;
+  background:#040710;color:#EAF0FF;
 }
 .graph-wrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 .graph-bar{
   position:absolute;top:14px;left:14px;right:14px;z-index:2;
   display:flex;gap:8px;align-items:center;flex-wrap:wrap;
-  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
-  padding:8px 10px;max-width:960px;
+  background:rgba(10,15,28,.88);border:1px solid rgba(154,182,235,.22);border-radius:8px;
+  padding:8px 10px;max-width:960px;box-shadow:0 8px 28px rgba(0,0,0,.38);
+}
+.graph-bar input,.graph-bar select,.graph-bar button{
+  background:rgba(18,26,46,.92);color:#EAF0FF;border-color:rgba(154,182,235,.24);border-radius:6px;
+}
+.graph-bar input::placeholder{color:#8FA3C8}
+.graph-bar input:hover,.graph-bar select:hover,.graph-bar button:hover:not(:disabled){
+  background:rgba(28,39,66,.95);border-color:rgba(170,198,255,.45);
+}
+.graph-bar input:focus,.graph-bar select:focus,.graph-bar button:focus-visible{
+  outline:2px solid #7AB8FF;outline-offset:1px;border-color:#7AB8FF;
 }
 .graph-bar input{flex:1;min-width:160px}
 .graph-bar select{width:auto;min-width:150px}
 .graph-info{
   position:absolute;left:14px;bottom:14px;z-index:2;
-  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);
-  padding:6px 11px;font-size:12px;color:var(--muted);pointer-events:none;font-variant-numeric:tabular-nums;
+  background:rgba(10,15,28,.84);border:1px solid rgba(154,182,235,.20);border-radius:6px;
+  padding:6px 11px;font-size:12px;color:#A8BBE0;pointer-events:none;font-variant-numeric:tabular-nums;
 }
 .graph-banner{
-  position:absolute;left:50%;top:72px;transform:translateX(-50%);z-index:3;
-  background:var(--surface);border:1px solid var(--acc);border-radius:var(--r-sm);
-  padding:7px 14px;font-size:13px;color:var(--fg);display:flex;align-items:center;gap:10px;
+  position:absolute;left:50%;top:72px;transform:translateX(-50%);z-index:4;
+  background:rgba(10,15,28,.94);border:1px solid #FFBE6B;border-radius:8px;
+  padding:7px 14px;font-size:13px;color:#F5F8FF;display:flex;align-items:center;gap:10px;
+  box-shadow:0 8px 24px rgba(0,0,0,.45);
 }
+.graph-banner button{background:rgba(255,190,107,.14);color:#FFD69E;border-color:rgba(255,190,107,.4)}
+.graph-banner button:hover:not(:disabled){background:rgba(255,190,107,.24)}
+.star-card{
+  position:absolute;right:16px;bottom:16px;z-index:3;
+  width:min(380px,calc(100% - 32px));max-height:calc(100% - 88px);
+  display:flex;flex-direction:column;gap:0;padding:0;
+  background:rgba(9,14,26,.95);color:#EDF2FF;
+  border:1px solid rgba(154,182,235,.26);border-radius:10px;
+  box-shadow:0 18px 46px rgba(0,0,0,.55);
+  overflow:hidden;
+  animation:starCardIn .16s var(--ease);
+}
+@keyframes starCardIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.star-card-head{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:10px;
+  padding:14px 16px 10px;border-bottom:1px solid rgba(154,182,235,.14);
+}
+.star-card-kicker{
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+  font-size:12px;color:#A8BBE0;margin-bottom:5px;
+}
+.star-card-title{
+  margin:0;font-family:var(--font-serif);font-size:19px;font-weight:500;
+  line-height:1.25;letter-spacing:-0.015em;color:#F8FAFF;word-break:break-word;
+}
+.star-card-body{
+  padding:13px 16px 14px;overflow-y:auto;flex:1;min-height:0;
+  scrollbar-width:thin;scrollbar-color:rgba(154,182,235,.28) transparent;
+}
+.star-card-content{
+  margin:0;font-size:13.5px;line-height:1.62;color:#DDE6FA;
+  white-space:pre-wrap;word-break:break-word;
+}
+.star-card-meta{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  font-size:12px;color:#8FA3C8;margin-top:12px;
+}
+.star-card-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.star-chip{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:500;
+  background:rgba(140,174,235,.12);color:#C5D6F7;border:1px solid rgba(140,174,235,.18);
+}
+.star-chip.pin{background:rgba(255,190,107,.16);color:#FFD69E;border-color:rgba(255,190,107,.32)}
+.star-chip.warn{background:rgba(255,179,71,.16);color:#FFD18A;border-color:rgba(255,179,71,.34)}
+.star-chip.priv{background:rgba(195,179,255,.16);color:#DDD3FF;border-color:rgba(195,179,255,.32)}
+.star-links{margin-top:14px;padding-top:11px;border-top:1px solid rgba(154,182,235,.14)}
+.star-links-lbl{font-size:11.5px;font-weight:600;color:#8FA3C8;margin-bottom:7px}
+.star-link-btn{
+  width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:7px 9px;border-radius:6px;margin-bottom:5px;text-align:left;
+  background:rgba(20,29,51,.75);border:1px solid rgba(154,182,235,.18);
+  color:#E3ECFF;font-size:12.5px;min-height:32px;white-space:normal;
+}
+.star-link-btn:last-child{margin-bottom:0}
+.star-link-btn:hover:not(:disabled){background:rgba(36,50,84,.92);border-color:rgba(154,182,235,.4)}
+.star-link-rel{font-size:11px;color:#9AB3E0;font-family:var(--mono);flex:0 0 auto}
+.star-card-foot{
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+  padding:10px 14px;border-top:1px solid rgba(154,182,235,.14);
+  background:rgba(7,11,22,.82);
+}
+.star-card button{
+  background:rgba(24,34,58,.9);color:#E6EEFF;border-color:rgba(154,182,235,.26);border-radius:6px;
+}
+.star-card button:hover:not(:disabled){background:rgba(38,52,86,.95);border-color:rgba(170,198,255,.48)}
+.star-card button.primary{background:#F0F4FF;color:#0B1224;border-color:#F0F4FF;border-radius:6px}
+.star-card button.primary:hover:not(:disabled){background:#FFBE6B;border-color:#FFBE6B;color:#0B1224}
+.star-card button.ghost{background:transparent;border-color:transparent;color:#9AB0D6}
+.star-card button.ghost:hover:not(:disabled){background:rgba(154,182,235,.14);color:#FFFFFF}
+.star-card button.danger{color:#FF9A94;border-color:rgba(255,122,115,.35)}
+.star-card button.danger:hover:not(:disabled){background:rgba(255,122,115,.16);border-color:#FF7A73}
+.star-card button:focus-visible{outline:2px solid #7AB8FF;outline-offset:1px}
+.star-empty-hint{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1;
+  text-align:center;color:#9AB0D6;pointer-events:none;max-width:340px;padding:16px;
+}
+.star-empty-hint h4{margin:0 0 5px;font-family:var(--font-serif);font-size:20px;font-weight:500;color:#EAF0FF}
+.star-empty-hint p{margin:0;font-size:13px;line-height:1.5}
 
 /* Empty, error & loading skeleton states */
 .empty{
@@ -400,6 +488,10 @@ details.hist summary::-webkit-details-marker{display:none}
 details.hist[open] summary{color:var(--fg);margin-bottom:10px}
 
 /* Mobile */
+@media(max-width:1180px){
+  .star-card{width:min(340px,calc(100% - 28px))}
+  .graph-wrap.has-card .graph-info{display:none}
+}
 @media(max-width:980px){
   .cols-2,.cols-equal{grid-template-columns:1fr}
   .cols-3{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -407,7 +499,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
 }
 @media(max-width:860px){
   #app{grid-template-columns:1fr;grid-template-rows:52px 1fr calc(60px + env(safe-area-inset-bottom))}
-  aside{
+  #app > aside{
     grid-row:3;grid-column:1;flex-direction:row;align-items:center;
     border-right:0;border-top:1px solid var(--border);
     padding:4px 6px calc(4px + env(safe-area-inset-bottom));gap:0;
@@ -436,6 +528,11 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   #toast{left:14px;right:14px;bottom:calc(72px + env(safe-area-inset-bottom))}
   .graph-bar{left:10px;right:10px;top:10px;padding:6px 8px}
   .graph-info{bottom:10px;left:10px}
+  .star-card{left:10px;right:10px;bottom:10px;width:auto;max-height:52vh}
+  .graph-wrap.has-card .graph-info{display:none}
+}
+@media(max-height:560px){
+  .star-card{max-height:calc(100% - 76px)}
 }
 </style>
 </head>
@@ -509,16 +606,16 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   const PS = ['active','paused','done','archived'];
   const RELS = ['relates_to','depends_on','supersedes','blocks','derived_from'];
 
-  // Warm Research Journal harmonious categorical palette for Knowledge Graph nodes only
+  // Luminous spectral star palette for Knowledge Universe nodes
   const KIND_COLOR = {
-    profile:'#6E6A61', preference:'#84786A', goal:'#B45338', decision:'#3E5C76',
-    constraint:'#9E3A34', avoid:'#8A3D4D', gotcha:'#A86F24', lesson:'#7A743B',
-    todo:'#2E6A4F', fact:'#5C6B73', note:'#7D7569'
+    profile:'#C3B3FF', preference:'#FFB088', goal:'#FFBE6B', decision:'#7AB8FF',
+    constraint:'#FF7A73', avoid:'#E882A4', gotcha:'#FFD166', lesson:'#D6E076',
+    todo:'#6AE4B5', fact:'#86E3F0', note:'#DCE6FF'
   };
   const REL_COLOR = {
-    relates_to:'#7D7569', depends_on:'#3E5C76', supersedes:'#A86F24', blocks:'#9E3A34', derived_from:'#2E6A4F'
+    relates_to:'#8FA7D6', depends_on:'#7AB8FF', supersedes:'#FFD166', blocks:'#FF7A73', derived_from:'#6AE4B5'
   };
-  const PROJ_COLORS = ['#B45338','#3E5C76','#2E6A4F','#8A6842','#6E5B6B','#536B6E','#945E3D','#5E6850'];
+  const PROJ_COLORS = ['#7DB9FF','#FFBE6B','#6CE0C1','#F49A78','#B7A6FF','#FF8A80','#72DCE8','#FFE082'];
 
   const ICONS = {
     overview:'<rect x="3" y="3" width="7" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/>',
@@ -553,10 +650,15 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     tab: 'overview', memSub: 'notes', sysSub: 'health', connTab: 'auto',
     q: '', fProj: '', fKind: '', fStatus: 'active', fSort: 'updated', projQ: '',
     selIds: new Set(), sel: null, linking: null, prev: '',
-    hideP: new Set(), hideK: new Set(), arch: false, pendOn: true, priv: true,
+    hideP: new Set(), hideK: new Set(), arch: false, pendOn: true, priv: true, twinkle: !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches),
     trunc: false, dirtyCheck: null, lastFocus: null, loadErr: '', dismissedUpdate: ''
   };
-  const G = { nodes: [], edges: [], T: { x: 0, y: 0, k: 1 }, alpha: 0, raf: 0, cv: null, auto: true, hover: null, drag: null, info: null, banner: null };
+  const G = {
+    nodes: [], edges: [], T: { x: 0, y: 0, k: 1 }, alpha: 0, raf: 0, cv: null, wrap: null,
+    bgCv: null, bgW: 0, bgH: 0, stars: [], adj: new Map(), ro: null, anim: null,
+    card: null, cardReq: 0, emptyEl: null, lastTwinkle: 0, lowSpec: (navigator.hardwareConcurrency || 4) <= 4,
+    auto: true, hover: null, drag: null, info: null, banner: null
+  };
 
   const isMac = /Mac|iPhone|iPad/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
   $('#cmd-kbd').textContent = isMac ? 'Cmd+K' : 'Ctrl+K';
@@ -600,7 +702,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   const sel = (opts, v, on) => h('select', { value: v, onchange: on }, opts.map(o => typeof o === 'string' ? h('option', { value: o }, o) : h('option', { value: o.v }, o.l)));
   const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   const hash = s => { let x = 0; for (const c of String(s || '')) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
-  const pcol = s => s === 'global' ? '#B45338' : PROJ_COLORS[hash(s) % PROJ_COLORS.length];
+  const pcol = s => s === 'global' ? '#FFD08A' : PROJ_COLORS[hash(s) % PROJ_COLORS.length];
   const isStale = iso => (Date.now() - Date.parse(iso)) > 90 * 86400000;
   function ago(iso) {
     const t = Date.parse(iso);
@@ -757,7 +859,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     ));
     inp.focus();
     function go() {
-      const v = inp.value.trim();
+      const v = inp.value.trim().replace(/^Bearer\\s+/i, '').replace(/^(["'])(.*)\\1$/, '$2').trim();
       if (!v) { errEl.textContent = 'Enter your owner token first.'; inp.focus(); return; }
       setToken(v);
       shell.remove();
@@ -869,7 +971,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       if (e.auth) {
         const had = !!getToken();
         clearToken();
-        showLogin(had ? 'Token rejected. Check MEMORY_TOKEN and try again.' : '');
+        showLogin(had ? 'Token rejected by this server. Run "agent-memvault token" locally, or check if MEMORY_TOKEN is overriding ~/.memvault/config.json.' : '');
         return;
       }
       S.loadErr = e.message || 'Unable to load workspace.';
@@ -890,6 +992,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       recDim();
       G.auto = false;
       kick(0.35);
+      refreshStarCard();
       renderChrome();
     } else {
       renderChrome();
@@ -949,7 +1052,13 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   function renderView() {
     cancelAnimationFrame(G.raf);
     G.raf = 0;
+    if (G.ro) { try { G.ro.disconnect(); } catch (e) {} G.ro = null; }
     G.cv = null;
+    G.wrap = null;
+    G.card = null;
+    G.emptyEl = null;
+    G.anim = null;
+    G.bgCv = null;
     ({
       overview: vOverview,
       memories: vMemories,
@@ -993,11 +1102,11 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     }
     S.dirtyCheck = null;
     S.linking = null;
-    if (S.sel) { S.sel = null; kick(); }
     sheet.classList.remove('open');
     sheetBg.classList.remove('open');
     setTimeout(() => { if (!sheet.classList.contains('open')) sheet.hidden = true; }, 190);
     if (S.lastFocus && S.lastFocus.focus) S.lastFocus.focus();
+    kick();
     return true;
   }
   sheetBg.onclick = () => maybeCloseSheet();
@@ -1510,7 +1619,9 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
             sheet.classList.remove('open');
             sheetBg.classList.remove('open');
             setTimeout(() => { sheet.hidden = true; }, 190);
+            closeStarCard(false);
             updateGraphBanner();
+            kick();
           } }, 'Pick target node')
         )
       ) : null,
@@ -1716,7 +1827,117 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     ]);
   }
 
-  /* ==================== KNOWLEDGE GRAPH ==================== */
+  /* ==================== KNOWLEDGE UNIVERSE (GLOWING STAR GRAPH) ==================== */
+  const STAR_SPRITES = new Map();
+  const hexRgb = hex => {
+    const s = String(hex || '#DCE6FF').replace('#', '');
+    const n = s.length === 3 ? s.split('').map(c => c + c).join('') : s.padEnd(6, 'F').slice(0, 6);
+    const v = parseInt(n, 16);
+    return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255 };
+  };
+  function getStarSprite(hex, isSun) {
+    const key = (isSun ? 's:' : 'e:') + hex;
+    const hit = STAR_SPRITES.get(key);
+    if (hit) return hit;
+    const sz = isSun ? 128 : 64;
+    const c = document.createElement('canvas');
+    c.width = c.height = sz;
+    const cx = c.getContext('2d'), m = sz / 2;
+    const { r, g, b } = hexRgb(hex);
+    const gr = cx.createRadialGradient(m, m, 0, m, m, m);
+    if (isSun) {
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.11, 'rgba(255,252,245,0.98)');
+      gr.addColorStop(0.24, 'rgba(' + r + ',' + g + ',' + b + ',0.78)');
+      gr.addColorStop(0.46, 'rgba(' + r + ',' + g + ',' + b + ',0.25)');
+      gr.addColorStop(0.76, 'rgba(' + r + ',' + g + ',' + b + ',0.06)');
+      gr.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+    } else {
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.15, 'rgba(255,254,250,0.95)');
+      gr.addColorStop(0.30, 'rgba(' + r + ',' + g + ',' + b + ',0.72)');
+      gr.addColorStop(0.56, 'rgba(' + r + ',' + g + ',' + b + ',0.20)');
+      gr.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+    }
+    cx.fillStyle = gr;
+    cx.fillRect(0, 0, sz, sz);
+    if (isSun) {
+      const spH = cx.createLinearGradient(0, m, sz, m);
+      spH.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+      spH.addColorStop(0.38, 'rgba(' + r + ',' + g + ',' + b + ',0.22)');
+      spH.addColorStop(0.5, 'rgba(255,255,255,0.78)');
+      spH.addColorStop(0.62, 'rgba(' + r + ',' + g + ',' + b + ',0.22)');
+      spH.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+      cx.fillStyle = spH;
+      cx.fillRect(4, m - 0.9, sz - 8, 1.8);
+      const spV = cx.createLinearGradient(m, 0, m, sz);
+      spV.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+      spV.addColorStop(0.38, 'rgba(' + r + ',' + g + ',' + b + ',0.22)');
+      spV.addColorStop(0.5, 'rgba(255,255,255,0.78)');
+      spV.addColorStop(0.62, 'rgba(' + r + ',' + g + ',' + b + ',0.22)');
+      spV.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+      cx.fillStyle = spV;
+      cx.fillRect(m - 0.9, 4, 1.8, sz - 8);
+    }
+    STAR_SPRITES.set(key, c);
+    return c;
+  }
+  function seededRng(seed) {
+    let s = (seed >>> 0) || 1;
+    return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  }
+  function ensureBackdrop(w, hh) {
+    if (G.bgCv && G.bgW === w && G.bgH === hh) return;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = hh;
+    const cx = c.getContext('2d');
+    const bg = cx.createRadialGradient(w * 0.5, hh * 0.44, 0, w * 0.5, hh * 0.5, Math.max(w, hh) * 0.78);
+    bg.addColorStop(0, '#0C1428');
+    bg.addColorStop(0.46, '#060B18');
+    bg.addColorStop(1, '#03050C');
+    cx.fillStyle = bg;
+    cx.fillRect(0, 0, w, hh);
+    // Subtle nebula washes baked once (zero per-frame blur cost!)
+    const drawCloud = (px, py, rad, col) => {
+      const ng = cx.createRadialGradient(w * px, hh * py, 0, w * px, hh * py, Math.max(w, hh) * rad);
+      ng.addColorStop(0, col);
+      ng.addColorStop(1, 'rgba(0,0,0,0)');
+      cx.fillStyle = ng;
+      cx.fillRect(0, 0, w, hh);
+    };
+    drawCloud(0.24, 0.28, 0.46, 'rgba(58,88,162,0.16)');
+    drawCloud(0.76, 0.70, 0.44, 'rgba(180,83,56,0.09)');
+    drawCloud(0.68, 0.22, 0.34, 'rgba(46,120,122,0.09)');
+    // Static distant dust stars baked once into the backdrop
+    const rng = seededRng(20261220);
+    const dustCount = G.lowSpec ? 95 : 155;
+    for (let i = 0; i < dustCount; i++) {
+      const sx = rng() * w, sy = rng() * hh;
+      const sr = 0.5 + rng() * 1.05;
+      const sa = 0.16 + rng() * 0.38;
+      cx.fillStyle = 'rgba(218,230,255,' + sa.toFixed(3) + ')';
+      cx.beginPath(); cx.arc(sx, sy, sr, 0, 6.283); cx.fill();
+    }
+    // Lightweight parallax foreground stars for subtle depth & gentle twinkle
+    const twCount = G.lowSpec ? 34 : 58;
+    const palette = ['#EAF2FF','#CFE0FF','#FFE6BD','#FFD1DC','#C8F5EE'];
+    G.stars = [];
+    for (let i = 0; i < twCount; i++) {
+      G.stars.push({
+        u: rng(), v: rng(),
+        r: 0.75 + rng() * 1.35,
+        depth: 0.04 + rng() * 0.10,
+        phase: rng() * 6.283,
+        speed: 0.0008 + rng() * 0.0014,
+        base: 0.30 + rng() * 0.48,
+        col: palette[Math.floor(rng() * palette.length)]
+      });
+    }
+    G.bgCv = c; G.bgW = w; G.bgH = hh;
+  }
+  function motionActive() {
+    return S.twinkle && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
   function entryVisible(e) {
     return !S.hideP.has(e.scope) && !S.hideK.has(e.kind) && e.review !== 'rejected' &&
       (S.arch || (e.status !== 'archived' && e.status !== 'superseded')) &&
@@ -1728,6 +1949,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     const mk = (n, nx, ny) => {
       const o = old.get(n.id);
       n.x = o ? o.x : nx; n.y = o ? o.y : ny; n.vx = 0; n.vy = 0;
+      n.ph = o ? o.ph : ((hash(n.id) % 628) / 100);
       nodes.push(n); by.set(n.id, n); return n;
     };
     const pl = S.projects.filter(p => !S.hideP.has(p.slug)).map(p => ({ slug: p.slug, label: p.name, n: p.n }));
@@ -1736,30 +1958,38 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     }
     pl.forEach((p, i) => {
       const a = (i / Math.max(1, pl.length)) * 6.283;
-      const R = 95 * Math.sqrt(pl.length) + 52;
-      mk({ id: 'p:' + p.slug, t: 'p', slug: p.slug, label: p.label, r: Math.min(26, 11 + Math.sqrt(p.n || 1) * 2), color: pcol(p.slug) }, Math.cos(a) * R, Math.sin(a) * R);
+      const R = 132 * Math.sqrt(pl.length) + 74;
+      mk({ id: 'p:' + p.slug, t: 'p', slug: p.slug, label: p.label, r: Math.min(22, 11 + Math.sqrt(p.n || 1) * 1.9), color: pcol(p.slug) }, Math.cos(a) * R, Math.sin(a) * R);
     });
     const edges = [];
+    const adj = new Map();
+    const addAdj = (u, v) => {
+      let s = adj.get(u); if (!s) { s = new Set(); adj.set(u, s); } s.add(v);
+      let s2 = adj.get(v); if (!s2) { s2 = new Set(); adj.set(v, s2); } s2.add(u);
+    };
     for (const e of S.entries) {
       if (!entryVisible(e)) continue;
       const pn = by.get('p:' + e.scope);
-      const n = mk({ id: 'e:' + e.id, t: 'e', e, r: e.pinned ? 7 : 5, color: KIND_COLOR[e.kind] || '#748899' }, (pn ? pn.x : 0) + (Math.random() - 0.5) * 80, (pn ? pn.y : 0) + (Math.random() - 0.5) * 80);
-      if (pn) edges.push({ a: n, b: pn, len: 48 + pn.r, k: 0.085, rel: 'in' });
+      const ang = (hash('a:' + e.id) % 628) / 100;
+      const dist = 62 + (hash('d:' + e.id) % 48);
+      const n = mk({ id: 'e:' + e.id, t: 'e', e, r: e.pinned ? 8.2 : 6.0, color: KIND_COLOR[e.kind] || '#DCE6FF' }, (pn ? pn.x : 0) + Math.cos(ang) * dist, (pn ? pn.y : 0) + Math.sin(ang) * dist);
+      if (pn) { edges.push({ a: n, b: pn, len: 68 + pn.r, k: 0.085, rel: 'in' }); addAdj(n.id, pn.id); }
     }
     for (const l of S.links) {
       const a = by.get('e:' + l.src), b = by.get('e:' + l.dst);
-      if (a && b) edges.push({ a, b, len: 84, k: 0.02, rel: l.rel });
+      if (a && b) { edges.push({ a, b, len: 108, k: 0.02, rel: l.rel }); addAdj(a.id, b.id); }
     }
-    G.nodes = nodes; G.edges = edges; G.alpha = Math.max(G.alpha, 0.9);
+    G.nodes = nodes; G.edges = edges; G.adj = adj; G.alpha = Math.max(G.alpha, 0.9);
+    if (G.emptyEl) G.emptyEl.hidden = nodes.length > 0;
   }
   function tick() {
     const N = G.nodes, al = G.alpha, P = N.filter(n => n.t === 'p');
     for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
       let dx = P[j].x - P[i].x, dy = P[j].y - P[i].y;
       const d2 = dx * dx + dy * dy + 1, d = Math.sqrt(d2);
-      if (d < 680) { const f = (46000 / d2) * al; dx /= d; dy /= d; P[i].vx -= dx * f; P[i].vy -= dy * f; P[j].vx += dx * f; P[j].vy += dy * f; }
+      if (d < 720) { const f = (52000 / d2) * al; dx /= d; dy /= d; P[i].vx -= dx * f; P[i].vy -= dy * f; P[j].vx += dx * f; P[j].vy += dy * f; }
     }
-    const cs = 46, g = new Map();
+    const cs = 50, g = new Map();
     for (const n of N) if (n.t === 'e') {
       const k = Math.floor(n.x / cs) + ',' + Math.floor(n.y / cs);
       (g.get(k) || g.set(k, []).get(k)).push(n);
@@ -1775,7 +2005,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
           let dx = n.x - m.x, dy = n.y - m.y, d2 = dx * dx + dy * dy;
           if (d2 >= cs * cs) continue;
           if (d2 < 0.01) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 0.5; }
-          const d = Math.sqrt(d2), f = (cs - d) * 0.036;
+          const d = Math.sqrt(d2), f = (cs - d) * 0.038;
           n.vx += (dx / d) * f; n.vy += (dy / d) * f;
         }
       }
@@ -1786,27 +2016,71 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       e.a.vx += fx; e.a.vy += fy; e.b.vx -= fx * mb; e.b.vy -= fy * mb;
     }
     for (const n of N) {
-      const gr = n.t === 'p' ? 0.0024 : 0.0006;
+      const gr = n.t === 'p' ? 0.0023 : 0.0006;
       n.vx -= n.x * gr; n.vy -= n.y * gr; n.vx *= 0.8; n.vy *= 0.8;
       if (n !== G.drag) { n.x += n.vx; n.y += n.vy; }
     }
     G.alpha *= 0.985;
   }
-  function kick(a) { G.alpha = Math.max(G.alpha, a || 0); if (!G.raf) G.raf = requestAnimationFrame(graphLoop); }
-  function graphLoop() {
-    G.raf = 0; let mv = false;
-    for (let i = 0; i < 2 && G.alpha >= 0.02; i++) { tick(); mv = true; }
-    if (G.cv) { drawGraph(); if (mv) G.raf = requestAnimationFrame(graphLoop); else if (G.auto) { G.auto = false; fitGraph(); } }
+  function kick(a) {
+    G.alpha = Math.max(G.alpha, a || 0);
+    if (!G.raf && G.cv && !document.hidden) G.raf = requestAnimationFrame(graphLoop);
+  }
+  function graphLoop(ts) {
+    G.raf = 0;
+    if (!G.cv || document.hidden) return;
+    let moving = false;
+    for (let i = 0; i < 2 && G.alpha >= 0.02; i++) { tick(); moving = true; }
+    if (G.anim) {
+      const p = Math.min(1, (ts - G.anim.t0) / G.anim.dur);
+      const ease = 1 - Math.pow(1 - p, 3);
+      G.T.x = G.anim.sx + (G.anim.tx - G.anim.sx) * ease;
+      G.T.y = G.anim.sy + (G.anim.ty - G.anim.sy) * ease;
+      G.T.k = G.anim.sk + (G.anim.tk - G.anim.sk) * ease;
+      moving = true;
+      if (p >= 1) G.anim = null;
+    }
+    const tw = motionActive();
+    // Throttle ambient twinkle frames when idle (~22fps low-spec, ~30fps regular) so CPU stays tiny
+    const minInterval = G.lowSpec ? 46 : 33;
+    const shouldDraw = moving || !tw || (ts - G.lastTwinkle >= minInterval) || !G.lastTwinkle;
+    if (shouldDraw) {
+      G.lastTwinkle = ts || performance.now();
+      drawGraph(G.lastTwinkle);
+      if (!moving && G.auto) { G.auto = false; fitGraph(); }
+    }
+    if (moving || (tw && G.nodes.length > 0)) {
+      G.raf = requestAnimationFrame(graphLoop);
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { cancelAnimationFrame(G.raf); G.raf = 0; }
+    else if (S.tab === 'graph' && G.cv) kick();
+  });
+  function focusNode(n) {
+    if (!n || !G.cv) return;
+    const w = G.cv.clientWidth || 800, hh = G.cv.clientHeight || 600;
+    const wide = w > 860;
+    const targetOffsetX = wide ? -Math.min(165, w * 0.16) : 0;
+    const targetOffsetY = wide ? 22 : -Math.min(125, hh * 0.20);
+    const tk = Math.max(G.T.k, n.t === 'p' ? 0.95 : 1.15);
+    const tx = targetOffsetX - n.x * tk;
+    const ty = targetOffsetY - n.y * tk;
+    G.auto = false;
+    if (!motionActive()) { G.T = { x: tx, y: ty, k: tk }; G.anim = null; drawGraph(performance.now()); return; }
+    G.anim = { t0: performance.now(), dur: 300, sx: G.T.x, sy: G.T.y, sk: G.T.k, tx, ty, tk };
+    kick();
   }
   function fitGraph() {
     const ns = G.nodes;
-    if (!ns.length || !G.cv) return;
+    if (!ns.length || !G.cv) { if (G.cv) drawGraph(performance.now()); return; }
     let a = 1e9, b = 1e9, c = -1e9, d = -1e9;
     for (const n of ns) { a = Math.min(a, n.x); b = Math.min(b, n.y); c = Math.max(c, n.x); d = Math.max(d, n.y); }
     const w = G.cv.clientWidth || 800, hh = G.cv.clientHeight || 600;
-    const k = Math.min(2, Math.max(0.14, Math.min((w - 110) / (c - a + 90), (hh - 170) / (d - b + 90))));
-    G.T = { k, x: -((a + c) / 2) * k, y: -((b + d) / 2) * k };
-    drawGraph();
+    const k = Math.min(2.1, Math.max(0.14, Math.min((w - 110) / (c - a + 100), (hh - 170) / (d - b + 110))));
+    G.anim = null;
+    G.T = { k, x: -((a + c) / 2) * k, y: -((b + d) / 2) * k + 18 };
+    drawGraph(performance.now());
   }
   const keyCanRead = (key, scope) => {
     const l = scope === 'global' ? key.global_access : (key.grants[scope] !== undefined ? key.grants[scope] : key.grants['*']);
@@ -1825,66 +2099,132 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     for (const n of G.nodes) if (n.t === 'p') n.dim = (!!key && !keyCanRead(key, n.slug)) || (!!q && !hit.has(n.slug) && !n.label.toLowerCase().includes(q));
     if (G.info) {
       const noteN = G.nodes.filter(n => n.t === 'e').length;
-      const parts = [noteN + ' notes', S.projects.length + ' projects', S.links.length + ' links'];
+      const parts = [noteN + (noteN === 1 ? ' star' : ' stars'), S.projects.length + ' constellations', S.links.length + ' links'];
       if (key) parts.push(vis + ' readable by ' + key.name);
+      else parts.push('Click any star to read');
       if (S.trunc) parts.push('capped at 4000');
-      G.info.textContent = parts.join('   |   ');
+      G.info.textContent = parts.join('   ·   ');
     }
   }
-  function drawGraph() {
+  function drawGraph(nowTs) {
     const cv = G.cv; if (!cv) return;
-    const dpr = devicePixelRatio || 1, w = cv.clientWidth, hh = cv.clientHeight;
+    const w = cv.clientWidth, hh = cv.clientHeight;
     if (!w || !hh) return;
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hh * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); }
-    const x = cv.getContext('2d'), T = G.T, cs = getComputedStyle(document.documentElement);
-    const fg = cs.getPropertyValue('--fg').trim() || '#141413';
-    const bg = cs.getPropertyValue('--bg').trim() || '#FAF9F6';
-    const line = cs.getPropertyValue('--border-hi').trim() || '#B5AC9D';
-    const acc = cs.getPropertyValue('--acc').trim() || '#B45338';
-    const warn = cs.getPropertyValue('--warn').trim() || '#9A5D14';
+    const maxDpr = (G.lowSpec || G.nodes.length > 350) ? 1.25 : 1.75;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const pw = Math.round(w * dpr), ph = Math.round(hh * dpr);
+    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+    ensureBackdrop(w, hh);
+    const x = cv.getContext('2d'), T = G.T;
+    const t = nowTs || performance.now();
+    const twOn = motionActive();
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    x.clearRect(0, 0, w, hh);
+    // 1. Pre-baked deep-space backdrop + nebula clouds + dust stars
+    x.drawImage(G.bgCv, 0, 0, w, hh);
+    // 2. Subtle parallax twinkling stars
+    for (let i = 0; i < G.stars.length; i++) {
+      const st = G.stars[i];
+      let px = (st.u * w + T.x * st.depth) % w;
+      let py = (st.v * hh + T.y * st.depth) % hh;
+      if (px < 0) px += w;
+      if (py < 0) py += hh;
+      const tw = twOn ? (0.68 + 0.32 * Math.sin(t * st.speed + st.phase)) : 1;
+      x.globalAlpha = st.base * tw;
+      x.fillStyle = st.col;
+      x.beginPath(); x.arc(px, py, st.r, 0, 6.283); x.fill();
+    }
+    x.globalAlpha = 1;
+
+    // Focus neighborhood (selected star takes priority, else hovered star)
+    const focusId = S.sel || (G.hover && G.hover.id) || null;
+    const focusAdj = focusId ? G.adj.get(focusId) : null;
+    const isNear = id => !focusId || id === focusId || (focusAdj && focusAdj.has(id));
+
+    x.save();
     x.translate(w / 2 + T.x, hh / 2 + T.y);
     x.scale(T.k, T.k);
-    for (const e of G.edges) {
-      const dim = e.a.dim || e.b.dim;
-      x.globalAlpha = dim ? 0.08 : e.rel === 'in' ? 0.42 : 0.9;
-      x.strokeStyle = e.rel === 'in' ? line : (REL_COLOR[e.rel] || line);
-      x.lineWidth = (e.rel === 'in' ? 1 : 1.75) / T.k;
-      x.setLineDash(e.rel === 'supersedes' ? [5 / T.k, 3 / T.k] : []);
+
+    // 3. Constellation filaments
+    for (let i = 0; i < G.edges.length; i++) {
+      const e = G.edges[i];
+      const touches = focusId && (e.a.id === focusId || e.b.id === focusId);
+      const dim = e.a.dim || e.b.dim || (focusId && !touches);
+      if (e.rel === 'in') {
+        x.globalAlpha = dim ? 0.04 : (touches ? 0.52 : 0.16);
+        x.strokeStyle = touches ? '#9EC5FF' : '#95B2E6';
+        x.lineWidth = (touches ? 1.35 : 0.85) / T.k;
+        x.setLineDash([]);
+      } else {
+        x.globalAlpha = dim ? 0.06 : (touches ? 0.96 : 0.56);
+        x.strokeStyle = REL_COLOR[e.rel] || '#8FA7D6';
+        x.lineWidth = (touches ? 2.0 : 1.3) / T.k;
+        x.setLineDash(e.rel === 'supersedes' ? [5 / T.k, 3.5 / T.k] : []);
+      }
       x.beginPath(); x.moveTo(e.a.x, e.a.y); x.lineTo(e.b.x, e.b.y); x.stroke();
     }
     x.setLineDash([]);
+
+    // 4. Glowing orbs / stars (pre-baked radial sprites + additive blending, zero shadowBlur!)
+    x.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < G.nodes.length; i++) {
+      const n = G.nodes[i], e = n.e;
+      const old = e && (e.status === 'archived' || e.status === 'superseded' || e.status === 'done');
+      const isFocus = n.id === S.sel || n === G.hover || (S.linking && S.linking.src === (e && e.id));
+      const near = isNear(n.id);
+      const baseAlpha = n.dim ? 0.12 : (old ? 0.42 : (focusId && !near ? 0.28 : 1));
+      const pulse = twOn ? (1 + 0.08 * Math.sin(t * 0.0018 + n.ph)) : 1;
+      const boost = isFocus ? 1.38 : (n.m ? 1.24 : 1);
+      const glowR = n.r * (n.t === 'p' ? 4.4 : 3.7) * pulse * boost;
+      x.globalAlpha = Math.min(1, baseAlpha * (isFocus ? 1 : (n.t === 'p' ? 0.94 : 0.88)));
+      const sprite = getStarSprite(n.color, n.t === 'p');
+      x.drawImage(sprite, n.x - glowR, n.y - glowR, glowR * 2, glowR * 2);
+    }
+    x.globalCompositeOperation = 'source-over';
+
+    // 5. Crisp solid cores, status halos, and readable labels
     x.textAlign = 'center';
-    for (const n of G.nodes) {
-      const e = n.e, old = e && (e.status === 'archived' || e.status === 'superseded' || e.status === 'done');
-      x.globalAlpha = n.dim ? 0.12 : old ? 0.42 : 1;
-      x.fillStyle = n.color;
-      x.beginPath(); x.arc(n.x, n.y, n.r, 0, 6.283); x.fill();
+    for (let i = 0; i < G.nodes.length; i++) {
+      const n = G.nodes[i], e = n.e;
+      const old = e && (e.status === 'archived' || e.status === 'superseded' || e.status === 'done');
+      const isSel = n.id === S.sel;
+      const isLinkSrc = S.linking && S.linking.src === (e && e.id);
+      const isHov = n === G.hover;
+      const near = isNear(n.id);
+      x.globalAlpha = n.dim ? 0.14 : (old ? 0.45 : (focusId && !near ? 0.34 : 1));
+      // Tiny luminous white-tinted star core
+      x.fillStyle = isSel || isHov ? '#FFFFFF' : '#F4F8FF';
+      const coreR = Math.max(2.1, n.r * (n.t === 'p' ? 0.48 : 0.44) * (isSel || isHov ? 1.2 : 1));
+      x.beginPath(); x.arc(n.x, n.y, coreR, 0, 6.283); x.fill();
+
       const ring = (c, wd, gap, dash) => {
-        x.strokeStyle = c; x.lineWidth = wd / T.k; x.setLineDash(dash ? [3 / T.k, 2.5 / T.k] : []);
+        x.strokeStyle = c; x.lineWidth = wd / T.k; x.setLineDash(dash ? [3.5 / T.k, 2.5 / T.k] : []);
         x.beginPath(); x.arc(n.x, n.y, n.r + gap / T.k, 0, 6.283); x.stroke(); x.setLineDash([]);
       };
       if (e) {
-        if (e.review === 'pending') ring(warn, 2, 3, true);
-        if (e.visibility === 'private') ring(fg, 1.5, 3.5, true);
-        if (e.pinned) ring(acc, 1.4, 2.5, false);
+        if (e.review === 'pending') ring('#FFD166', 1.8, 4.5, true);
+        if (e.visibility === 'private') ring('#C3B3FF', 1.5, 5.2, true);
+        if (e.pinned) ring('#FFBE6B', 1.35, 3.2, false);
       }
-      if (n.id === S.sel || (S.linking && S.linking.src === (e && e.id))) ring(fg, 2.2, 5, false);
-      else if (n === G.hover) ring(fg, 1.4, 4, false);
-      const showLabel = n.t === 'p' || T.k > 1.2 || n.id === S.sel || n === G.hover || n.m;
-      if (showLabel && !n.dim) {
+      if (isSel || isLinkSrc) ring('#FFFFFF', 2.0, 7.5, false);
+      else if (isHov) ring('#BFD6FF', 1.4, 6, false);
+
+      const showLabel = n.t === 'p' || T.k > 1.05 || isSel || isHov || n.m || (focusId && focusAdj && focusAdj.has(n.id) && T.k > 0.45);
+      if (showLabel && !n.dim && (!focusId || near)) {
         const txt = n.t === 'p' ? n.label : clip(e.title, 28);
-        const fs = n.t === 'p' ? Math.max(11.5, 13 / T.k) : Math.max(9.5, 11 / T.k);
-        x.font = (n.t === 'p' ? '600 ' : '500 ') + fs + 'px "IBM Plex Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
-        x.lineWidth = 3.5 / T.k; x.strokeStyle = bg; x.strokeText(txt, n.x, n.y + n.r + 14 / T.k);
-        x.fillStyle = fg; x.fillText(txt, n.x, n.y + n.r + 14 / T.k);
+        const fs = n.t === 'p' ? Math.max(11.5, 13 / T.k) : Math.max(10, 11 / T.k);
+        x.font = (n.t === 'p' ? '600 ' : '500 ') + fs + 'px "DM Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+        x.lineWidth = 3.5 / T.k; x.strokeStyle = 'rgba(4,7,16,0.88)';
+        const ly = n.y + n.r + (n.t === 'p' ? 16 : 14) / T.k;
+        x.strokeText(txt, n.x, ly);
+        x.fillStyle = isSel || isHov ? '#FFFFFF' : (n.t === 'p' ? '#EEF4FF' : '#CFE0FF');
+        x.fillText(txt, n.x, ly);
       }
     }
+    x.restore();
     x.globalAlpha = 1;
   }
   function hitNode(px, py) {
-    const cv = G.cv, T = G.T, wx = (px - cv.clientWidth / 2 - T.x) / T.k, wy = (py - cv.clientHeight / 2 - T.y) / T.k, pad = 10 / T.k;
+    const cv = G.cv, T = G.T, wx = (px - cv.clientWidth / 2 - T.x) / T.k, wy = (py - cv.clientHeight / 2 - T.y) / T.k, pad = 12 / T.k;
     let best = null, bd = 1e9;
     for (let i = G.nodes.length - 1; i >= 0; i--) {
       const n = G.nodes[i], d = Math.hypot(n.x - wx, n.y - wy) - n.r;
@@ -1894,17 +2234,169 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
   }
   function zoomAt(px, py, f) {
     const T = G.T, cx = G.cv.clientWidth / 2, cy = G.cv.clientHeight / 2, nk = Math.min(4, Math.max(0.08, T.k * f)), r = nk / T.k;
+    G.anim = null;
     T.x = (px - cx) - (px - cx - T.x) * r; T.y = (py - cy) - (py - cy - T.y) * r; T.k = nk; kick();
   }
   function updateGraphBanner() {
     if (!G.banner) return;
     if (S.linking) {
+      const relSel = sel(RELS, S.linking.rel, e => { S.linking.rel = e.target.value; });
+      relSel.setAttribute('aria-label', 'Link relationship');
+      relSel.style.cssText = 'width:auto;min-width:120px;min-height:28px;padding:2px 8px;font-size:12px;background:rgba(18,26,46,.95);color:#EAF0FF;border:1px solid rgba(255,190,107,.45);border-radius:6px';
       G.banner.hidden = false;
       G.banner.replaceChildren(
-        h('span', 0, 'Select a target note to create a "' + S.linking.rel + '" link.'),
+        h('span', 0, 'Link as'),
+        relSel,
+        h('span', 0, '— click a target star'),
         h('button', { type: 'button', class: 'compact', onclick: () => { S.linking = null; updateGraphBanner(); kick(); } }, 'Cancel')
       );
     } else G.banner.hidden = true;
+  }
+  function closeStarCard(clearSel) {
+    G.cardReq++;
+    if (G.card) { G.card.hidden = true; G.card.replaceChildren(); }
+    if (G.wrap) G.wrap.classList.remove('has-card');
+    if (clearSel) { S.sel = null; kick(); }
+  }
+  function refreshStarCard() {
+    if (!S.sel || !G.card) return;
+    if (S.sel.startsWith('e:')) {
+      const id = parseInt(S.sel.slice(2), 10);
+      if (S.entries.some(e => e.id === id)) showStarEntryCard(id);
+      else closeStarCard(true);
+    } else if (S.sel.startsWith('p:')) {
+      const slug = S.sel.slice(2);
+      if (slug === 'global' || S.projects.some(p => p.slug === slug)) showStarProjectCard(slug);
+      else closeStarCard(true);
+    }
+  }
+  function jumpToStar(id) {
+    const n = G.nodes.find(x => x.id === 'e:' + id);
+    if (!n) { openNote(id); return; }
+    S.sel = n.id;
+    focusNode(n);
+    showStarEntryCard(id);
+  }
+  async function showStarEntryCard(id) {
+    if (!G.card) return;
+    const summary = S.entries.find(x => x.id === id);
+    if (!summary) return closeStarCard(true);
+    const reqId = ++G.cardReq;
+    const paint = (e, links) => {
+      const tags = String(e.tags || '').split(',').map(t => t.trim()).filter(Boolean);
+      const col = KIND_COLOR[e.kind] || '#DCE6FF';
+      const contentText = e.content !== undefined ? e.content : (e.snip || '');
+      G.card.replaceChildren(
+        h('div', { class: 'star-card-head' },
+          h('div', { style: { minWidth: 0, flex: 1 } },
+            h('div', { class: 'star-card-kicker' },
+              h('span', { class: 'dot', style: { background: col, width: '8px', height: '8px' } }),
+              h('span', 0, e.kind),
+              h('span', { style: { opacity: .45 } }, '·'),
+              h('span', { class: 'mono', style: { color: '#C5D6F7' } }, e.scope),
+              e.pinned ? h('span', { class: 'star-chip pin' }, 'Pinned') : null,
+              e.visibility === 'private' ? h('span', { class: 'star-chip priv' }, 'Private') : null,
+              e.review !== 'approved' ? h('span', { class: 'star-chip warn' }, e.review) : null,
+              e.status !== 'active' ? h('span', { class: 'star-chip' }, e.status) : null
+            ),
+            h('h3', { class: 'star-card-title' }, e.title)
+          ),
+          h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close memory card', onclick: () => closeStarCard(true) }, icon('x'))
+        ),
+        h('div', { class: 'star-card-body' },
+          h('p', { class: 'star-card-content' }, contentText || (e.content === undefined ? 'Loading full memory…' : 'Empty note.')),
+          tags.length ? h('div', { class: 'star-card-tags' }, tags.map(t => h('span', { class: 'star-chip' }, '#' + t))) : null,
+          h('div', { class: 'star-card-meta' },
+            h('span', { class: 'num' }, '#' + e.id),
+            e.version ? h('span', { class: 'num' }, 'v' + e.version) : null,
+            e.agent ? h('span', 0, 'by ' + e.agent) : null,
+            h('span', { class: 'num' }, 'Updated ' + ago(e.updated_at))
+          ),
+          links && links.length ? h('div', { class: 'star-links' },
+            h('div', { class: 'star-links-lbl' }, 'Connected stars (' + links.length + ')'),
+            links.slice(0, 8).map(l => h('button', {
+              type: 'button', class: 'star-link-btn',
+              onclick: () => jumpToStar(l.src === id ? l.dst : l.src)
+            },
+              h('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, l.other_title),
+              h('span', { class: 'star-link-rel' }, l.rel)
+            ))
+          ) : null
+        ),
+        h('div', { class: 'star-card-foot' },
+          h('button', { type: 'button', class: 'primary compact', onclick: () => openNote(id) }, 'Edit'),
+          h('button', { type: 'button', class: 'compact', onclick: () => copy(contentText, 'Memory content copied') }, icon('copy'), 'Copy'),
+          h('button', { type: 'button', class: 'compact', onclick: () => {
+            S.linking = { src: id, rel: 'relates_to' };
+            closeStarCard(false);
+            updateGraphBanner();
+            kick();
+          } }, 'Link star'),
+          e.review === 'pending' ? [
+            h('button', { type: 'button', class: 'compact', onclick: () => act(() => api('POST', '/api/pending/entry/' + id + '/approve'), 'Approved').then(() => showStarEntryCard(id)) }, 'Approve'),
+            h('button', { type: 'button', class: 'danger compact', onclick: () => act(() => api('POST', '/api/pending/entry/' + id + '/reject'), 'Rejected').then(() => closeStarCard(true)) }, 'Reject')
+          ] : null
+        )
+      );
+      G.card.hidden = false;
+      if (G.wrap) G.wrap.classList.add('has-card');
+    };
+    paint(summary, null);
+    try {
+      const d = await api('GET', '/api/entries/' + id);
+      if (reqId !== G.cardReq || !G.card) return;
+      paint(d.entry, d.links || []);
+    } catch (err) {
+      if (reqId === G.cardReq) toast(err.message, true);
+    }
+  }
+  function showStarProjectCard(slug) {
+    if (!G.card) return;
+    G.cardReq++;
+    const p = slug === 'global'
+      ? { slug: 'global', name: 'Global rules & profile', status: 'active', goal: 'Cross-project instructions, user preferences, and shared guardrails.', n: S.entries.filter(e => e.scope === 'global').length }
+      : S.projects.find(x => x.slug === slug);
+    if (!p) return closeStarCard(true);
+    const col = pcol(slug);
+    const members = S.entries.filter(e => e.scope === slug && entryVisible(e)).slice(0, 8);
+    G.card.replaceChildren(
+      h('div', { class: 'star-card-head' },
+        h('div', { style: { minWidth: 0, flex: 1 } },
+          h('div', { class: 'star-card-kicker' },
+            h('span', { class: 'dot', style: { background: col, width: '9px', height: '9px' } }),
+            h('span', 0, 'constellation'),
+            h('span', { style: { opacity: .45 } }, '·'),
+            h('span', { class: 'mono', style: { color: '#C5D6F7' } }, p.slug),
+            p.status !== 'active' ? h('span', { class: 'star-chip' }, p.status) : null
+          ),
+          h('h3', { class: 'star-card-title' }, p.name)
+        ),
+        h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close project card', onclick: () => closeStarCard(true) }, icon('x'))
+      ),
+      h('div', { class: 'star-card-body' },
+        h('p', { class: 'star-card-content' }, p.goal || 'No goal recorded yet for this project constellation.'),
+        h('div', { class: 'star-card-meta' },
+          h('span', { class: 'num' }, (p.n || members.length) + ((p.n || members.length) === 1 ? ' memory star' : ' memory stars'))
+        ),
+        members.length ? h('div', { class: 'star-links' },
+          h('div', { class: 'star-links-lbl' }, 'Stars in this constellation'),
+          members.map(m => h('button', { type: 'button', class: 'star-link-btn', onclick: () => jumpToStar(m.id) },
+            h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '7px', minWidth: 0 } },
+              h('span', { class: 'dot', style: { background: KIND_COLOR[m.kind] || '#DCE6FF' } }),
+              h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, m.title)
+            ),
+            h('span', { class: 'star-link-rel' }, m.kind)
+          ))
+        ) : null
+      ),
+      h('div', { class: 'star-card-foot' },
+        h('button', { type: 'button', class: 'primary compact', onclick: () => openNewMemory(slug) }, 'New memory'),
+        h('button', { type: 'button', class: 'compact', onclick: () => openProject(slug) }, 'Edit project'),
+        h('button', { type: 'button', class: 'compact ghost', onclick: () => { closeStarCard(true); goTab('memories', { memSub: 'notes', fProj: slug, fStatus: 'active' }); } }, 'List view')
+      )
+    );
+    G.card.hidden = false;
+    if (G.wrap) G.wrap.classList.add('has-card');
   }
   function bindGraph(cv) {
     const P = new Map(); let dr = null, pn = null;
@@ -1912,7 +2404,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     cv.addEventListener('pointerdown', e => {
       cv.setPointerCapture(e.pointerId);
       const p = pt(e); P.set(e.pointerId, p);
-      if (P.size === 1) dr = { n: hitNode(p.x, p.y), sx: p.x, sy: p.y, tx: G.T.x, ty: G.T.y, mv: false };
+      if (P.size === 1) { G.anim = null; dr = { n: hitNode(p.x, p.y), sx: p.x, sy: p.y, tx: G.T.x, ty: G.T.y, mv: false }; }
       else if (P.size === 2) { const [a, b] = [...P.values()]; pn = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: G.T.k }; dr = null; }
     });
     cv.addEventListener('pointermove', e => {
@@ -1925,7 +2417,7 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       P.set(e.pointerId, p);
       if (pn && P.size === 2) { const [a, b] = [...P.values()]; zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, (pn.k * (Math.hypot(a.x - b.x, a.y - b.y) / pn.d)) / G.T.k); G.auto = false; return; }
       if (!dr) return;
-      if (Math.hypot(p.x - dr.sx, p.y - dr.sy) > 4) dr.mv = true;
+      if (Math.hypot(p.x - dr.sx, p.y - dr.sy) > 5) dr.mv = true;
       if (!dr.mv) return;
       if (dr.n) {
         const T = G.T; dr.n.x = (p.x - cv.clientWidth / 2 - T.x) / T.k; dr.n.y = (p.y - cv.clientHeight / 2 - T.y) / T.k;
@@ -1945,14 +2437,21 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     if (S.linking) {
       if (n && n.t === 'e' && n.e.id !== S.linking.src) {
         const l = S.linking; S.linking = null; updateGraphBanner();
-        try { await api('POST', '/api/links', { src: l.src, dst: n.e.id, rel: l.rel }); toast('Created link'); await reload(); openNote(l.src); }
-        catch (e) { toast(e.message, true); }
-      } else { S.linking = null; updateGraphBanner(); toast('Link cancelled'); }
+        try {
+          await api('POST', '/api/links', { src: l.src, dst: n.e.id, rel: l.rel });
+          toast('Linked stars');
+          await reload();
+          S.sel = 'e:' + l.src;
+          showStarEntryCard(l.src);
+          kick();
+        } catch (e) { toast(e.message, true); }
+      } else { S.linking = null; updateGraphBanner(); toast('Link cancelled'); kick(); }
       return;
     }
-    S.sel = n ? n.id : null; kick();
-    if (!n) return maybeCloseSheet();
-    n.t === 'p' ? openProject(n.slug) : openNote(n.e.id);
+    if (!n) { closeStarCard(true); return; }
+    S.sel = n.id;
+    focusNode(n);
+    n.t === 'p' ? showStarProjectCard(n.slug) : showStarEntryCard(n.e.id);
   }
   function openGraphFilters() {
     const mk = (set, key, labelNode) => h('label', { class: 'check-row', style: { padding: '3px 0' } },
@@ -1963,30 +2462,47 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
       h('input', { type: 'checkbox', checked: S[k], onchange: e => { S[k] = e.target.checked; buildGraph(); recDim(); kick(0.45); } }),
       label
     );
-    openSheet('Graph filters', [
-      h('label', { class: 'field-label', style: { marginTop: 0 } }, 'Projects'),
+    openSheet('Universe filters', [
+      h('label', { class: 'field-label', style: { marginTop: 0 } }, 'Display'),
+      h('div', { class: 'panel', style: { padding: '10px 14px' } },
+        h('label', { class: 'check-row', style: { padding: '3px 0' } },
+          h('input', { type: 'checkbox', checked: S.twinkle, onchange: e => { S.twinkle = e.target.checked; kick(); } }),
+          'Gentle star twinkle & smooth glide'
+        ),
+        tg('arch', 'Archived and superseded stars'),
+        tg('pendOn', 'Pending review'),
+        tg('priv', 'Private memories')
+      ),
+      h('label', { class: 'field-label' }, 'Constellations (projects)'),
       h('div', { class: 'panel', style: { padding: '10px 14px' } }, [...S.projects.map(p => p.slug), 'global'].map(s => mk(S.hideP, s, h('span', { class: 'mono' }, s)))),
-      h('label', { class: 'field-label' }, 'Memory kinds'),
+      h('label', { class: 'field-label' }, 'Star spectral colors (kinds)'),
       h('div', { class: 'panel', style: { padding: '10px 14px' } }, KINDS.map(k => mk(S.hideK, k, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '7px' } }, h('span', { class: 'dot', style: { background: KIND_COLOR[k] } }), k)))),
-      h('label', { class: 'field-label' }, 'Visibility'),
-      h('div', { class: 'panel', style: { padding: '10px 14px' } }, tg('arch', 'Archived and superseded'), tg('pendOn', 'Pending review'), tg('priv', 'Private notes')),
-      h('p', { class: 'xs muted', style: { marginTop: '14px' } }, 'Teal ring marks pinned notes. Dashed amber ring marks pending review. Dashed neutral ring marks private notes.')
+      h('p', { class: 'xs muted', style: { marginTop: '14px' } }, 'Gold ring marks pinned stars. Dashed amber ring marks pending review. Dashed lavender ring marks private memories.')
     ]);
   }
   function vGraph() {
-    const cv = h('canvas', { 'aria-label': 'Interactive knowledge graph' });
+    const cv = h('canvas', { 'aria-label': 'Interactive memory star universe' });
+    const card = h('div', { class: 'star-card', hidden: true, role: 'region', 'aria-label': 'Selected memory content' });
+    const emptyEl = h('div', { class: 'star-empty-hint', hidden: true },
+      h('h4', 0, 'Your universe is quiet'),
+      h('p', 0, 'Save a memory or clear your filters to watch new stars light up here.')
+    );
     G.cv = cv;
+    G.card = card;
+    G.emptyEl = emptyEl;
     G.info = h('div', { class: 'graph-info' });
     G.banner = h('div', { class: 'graph-banner', hidden: true });
     const bar = h('div', { class: 'graph-bar' },
-      h('input', { type: 'search', placeholder: 'Highlight notes or projects…', value: S.q, oninput: e => { S.q = e.target.value; recDim(); kick(); } }),
+      h('input', { type: 'search', placeholder: 'Find a star…', value: S.q, oninput: e => { S.q = e.target.value; recDim(); kick(); } }),
       sel([{ v: '', l: 'View as: owner' }, ...S.keys.filter(k => !k.revoked_at).map(k => ({ v: k.id, l: 'View as: ' + k.name }))], S.prev, e => { S.prev = e.target.value; recDim(); kick(); }),
       h('button', { type: 'button', class: 'compact', onclick: openGraphFilters }, 'Filters'),
       h('button', { type: 'button', class: 'compact', 'aria-label': 'Zoom in', onclick: () => { if (G.cv) zoomAt(G.cv.clientWidth / 2, G.cv.clientHeight / 2, 1.25); } }, '+'),
       h('button', { type: 'button', class: 'compact', 'aria-label': 'Zoom out', onclick: () => { if (G.cv) zoomAt(G.cv.clientWidth / 2, G.cv.clientHeight / 2, 0.8); } }, '−'),
       h('button', { type: 'button', class: 'compact', onclick: () => { G.auto = false; fitGraph(); } }, 'Fit')
     );
-    main.replaceChildren(h('div', { class: 'graph-wrap' }, cv, bar, G.banner, G.info));
+    const wrap = h('div', { class: 'graph-wrap' }, cv, emptyEl, bar, G.banner, G.info, card);
+    G.wrap = wrap;
+    main.replaceChildren(wrap);
     updateGraphBanner();
     bindGraph(cv);
     G.auto = true;
@@ -1994,7 +2510,11 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     recDim();
     fitGraph();
     kick(1);
-    if (window.ResizeObserver) new ResizeObserver(() => kick()).observe(cv);
+    if (S.sel) refreshStarCard();
+    if (window.ResizeObserver) {
+      G.ro = new ResizeObserver(() => kick());
+      G.ro.observe(cv);
+    }
   }
 
   /* ==================== REVIEW QUEUE ==================== */
@@ -2598,7 +3118,9 @@ details.hist[open] summary{color:var(--fg);margin-bottom:10px}
     if (e.key === 'Escape') {
       if (!$('#cmd-bg').hidden) return;
       if (!$('#confirm-bg').hidden) return;
-      if (!sheet.hidden) { e.preventDefault(); maybeCloseSheet(); }
+      if (!sheet.hidden) { e.preventDefault(); maybeCloseSheet(); return; }
+      if (S.tab === 'graph' && S.linking) { e.preventDefault(); S.linking = null; updateGraphBanner(); kick(); return; }
+      if (S.tab === 'graph' && G.card && !G.card.hidden) { e.preventDefault(); closeStarCard(true); return; }
       return;
     }
     if (!typing && $('#cmd-bg').hidden && $('#confirm-bg').hidden && sheet.hidden) {

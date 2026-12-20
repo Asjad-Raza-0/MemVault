@@ -163,6 +163,21 @@ function loadOrCreateConfig() {
   return cfg;
 }
 
+function resolveEffectiveToken(flags = {}, cfg = null, { includeMemvaultEnv = true, preferMemvaultEnv = false } = {}) {
+  const activeCfg = cfg || loadOrCreateConfig();
+  const flagTok = strFlag(flags.token);
+  if (flagTok) return { token: flagTok, source: "flag", overridden: flagTok !== activeCfg.token };
+  const memTok = strFlag(process.env.MEMORY_TOKEN);
+  const mvTok = includeMemvaultEnv ? strFlag(process.env.MEMVAULT_TOKEN) : "";
+  const order = preferMemvaultEnv
+    ? [["MEMVAULT_TOKEN", mvTok], ["MEMORY_TOKEN", memTok]]
+    : [["MEMORY_TOKEN", memTok], ["MEMVAULT_TOKEN", mvTok]];
+  for (const [source, tok] of order) {
+    if (tok) return { token: tok, source, overridden: tok !== activeCfg.token };
+  }
+  return { token: activeCfg.token, source: "config", overridden: false };
+}
+
 function openBrowser(url) {
   const plat = process.platform;
   try {
@@ -464,8 +479,14 @@ async function cmdStart(flags) {
   const host = strFlag(flags.host, process.env.HOST || cfg.host || "127.0.0.1");
   const connectHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
   const dbPath = strFlag(flags.db, process.env.DB_PATH || cfg.dbPath || resolve(homeDir, "memvault.db"));
-  const tokenOverride = strFlag(flags.token, process.env.MEMORY_TOKEN || "");
-  const token = tokenOverride || cfg.token;
+  const tokenInfo = resolveEffectiveToken(flags, cfg, { includeMemvaultEnv: false });
+  const tokenOverride = tokenInfo.source === "config" ? "" : tokenInfo.token;
+  const token = tokenInfo.token;
+  const tokenSourceNote = tokenInfo.source === "flag"
+    ? " (from --token)"
+    : tokenInfo.source === "MEMORY_TOKEN"
+      ? ` (from MEMORY_TOKEN env — overrides ${cfgFile})`
+      : "";
   const relayUrl = strFlag(flags.relay, process.env.TELEGRAM_RELAY_URL || cfg.relayUrl || "");
   const rawTools = strFlag(flags.tools, process.env.MEMVAULT_TOOLS || cfg.tools || "full").toLowerCase();
   const toolsProfile = rawTools === "core" ? "core" : "full";
@@ -477,7 +498,7 @@ async function cmdStart(flags) {
       db: strFlag(flags.db) || process.env.DB_PATH ? dbPath : undefined,
       relay: strFlag(flags.relay) || process.env.TELEGRAM_RELAY_URL ? relayUrl : undefined,
       tools: strFlag(flags.tools) || process.env.MEMVAULT_TOOLS ? toolsProfile : undefined,
-      token: tokenOverride || undefined
+      token: tokenInfo.source === "flag" ? tokenInfo.token : undefined
     });
     console.log("");
     console.log(res.alreadyRunning
@@ -485,7 +506,7 @@ async function cmdStart(flags) {
       : `  MemVault started in the background (PID ${res.pid})`);
     console.log(`  Dashboard:    ${res.url}/app`);
     console.log(`  MCP Endpoint: ${res.url}/mcp`);
-    console.log(`  Owner Token:  ${token}${tokenOverride ? " (from --token / MEMORY_TOKEN)" : " (stored in " + cfgFile + ")"}`);
+    console.log(`  Owner Token:  ${token}${tokenSourceNote || " (stored in " + cfgFile + ")"}`);
     console.log(`  Logs:         ${logFile}`);
     console.log(`  Tip:          Retrieve token anytime with \`agent-memvault token\`.`);
     console.log(`  Tip:          Run \`agent-memvault service install\` to auto-start on login.`);
@@ -531,7 +552,7 @@ async function cmdStart(flags) {
   console.log(`  MCP Endpoint: ${srv.url}/mcp`);
   console.log(`  Tool Profile: ${toolsProfile}${toolsProfile === "core" ? " (11 essential tools)" : " (all tools)"}`);
   console.log(`  Database:     ${dbPath}`);
-  console.log(`  Owner Token:  ${token}${tokenOverride ? " (from --token / MEMORY_TOKEN)" : ""}`);
+  console.log(`  Owner Token:  ${token}${tokenSourceNote}`);
   console.log(`  Config File:  ${cfgFile}`);
   if (srv.appliedMigrations.length) {
     console.log(`  Migrations:   applied ${srv.appliedMigrations.join(", ")}`);
@@ -1039,7 +1060,7 @@ function cmdConfigure(client, flags, forceApply = false) {
   const cfg = loadOrCreateConfig();
   const port = portFlag(flags.port ?? cfg.port, 3131);
   const url = normalizeMcpUrl(strFlag(flags.url, `http://${cfg.host || "127.0.0.1"}:${port}/mcp`));
-  const token = strFlag(flags.token, cfg.token);
+  const token = resolveEffectiveToken(flags, cfg, { preferMemvaultEnv: true }).token;
   const name = strFlag(flags.name, "memvault").replace(/[^A-Za-z0-9_-]/g, "") || "memvault";
   const apply = Boolean(forceApply || flags.apply);
   const viaStdio = Boolean(flags["via-stdio"]);
@@ -1109,7 +1130,7 @@ function cmdConfigure(client, flags, forceApply = false) {
 async function cmdStdio(flags) {
   const cfg = loadOrCreateConfig();
   const url = normalizeMcpUrl(strFlag(flags.url, process.env.MEMVAULT_URL || `http://${cfg.host || "127.0.0.1"}:${cfg.port || 3131}/mcp`));
-  const token = strFlag(flags.token, process.env.MEMVAULT_TOKEN || cfg.token);
+  const token = resolveEffectiveToken(flags, cfg, { preferMemvaultEnv: true }).token;
   const autoStart = flags["no-auto-start"] ? false : isLocalUrl(url);
   // Check for updates asynchronously and print to stderr so JSON-RPC stdout is never corrupted.
   if (!process.env.CI) checkAndPrintUpdateNotice({ stderr: true }).catch(() => {});
@@ -1191,7 +1212,7 @@ async function cmdExport(flags) {
   const cfg = loadOrCreateConfig();
   const port = portFlag(flags.port ?? cfg.port, 3131);
   const url = strFlag(flags.url, `http://${cfg.host || "127.0.0.1"}:${port}/export`);
-  const token = strFlag(flags.token, cfg.token);
+  const token = resolveEffectiveToken(flags, cfg, { preferMemvaultEnv: true }).token;
   const resp = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
   if (!resp.ok) {
     console.error(`Export failed (HTTP ${resp.status}). Is MemVault running?`);
@@ -1249,7 +1270,7 @@ async function cmdDoctor(flags) {
   const port = portFlag(flags.port ?? cfg.port, 3131);
   const baseUrl = strFlag(flags.url, process.env.MEMVAULT_URL || `http://${cfg.host || "127.0.0.1"}:${port}`).replace(/\/mcp\/?$/i, "").replace(/\/+$/, "");
   const mcpUrl = `${baseUrl}/mcp`;
-  const token = strFlag(flags.token, process.env.MEMVAULT_TOKEN || cfg.token);
+  const token = resolveEffectiveToken(flags, cfg, { preferMemvaultEnv: true }).token;
   const pass = (label, detail = "") => console.log(`  ✓ ${label}${detail ? ` — ${detail}` : ""}`);
   const warn = (label, detail = "") => console.log(`  ! ${label}${detail ? ` — ${detail}` : ""}`);
   const fail = (label, detail = "") => console.log(`  ✗ ${label}${detail ? ` — ${detail}` : ""}`);
@@ -1409,13 +1430,18 @@ if (flags.help || cmd === "help") {
   cmdExport(flags).then(() => checkAndPrintUpdateNotice()).catch((e) => { console.error(e.message || e); process.exit(1); });
 } else if (cmd === "token") {
   const cfg = loadOrCreateConfig();
+  const eff = resolveEffectiveToken(flags, cfg, { includeMemvaultEnv: false });
   const host = cfg.host || "127.0.0.1";
   const connectHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
   const mcpUrl = `http://${connectHost}:${cfg.port || 3131}/mcp`;
   if (flags.raw) {
-    process.stdout.write(cfg.token + "\n");
+    process.stdout.write(eff.token + "\n");
   } else {
-    console.log(`Owner Token:  ${cfg.token}`);
+    console.log(`Owner Token:  ${eff.token}`);
+    if (eff.source !== "config" && eff.overridden) {
+      console.log(`Note:         Overridden by ${eff.source} (config file token is ignored while ${eff.source} is set)`);
+      console.log(`Config Token: ${cfg.token}`);
+    }
     console.log(`MCP URL:      ${mcpUrl}`);
     console.log(`Dashboard:    http://${connectHost}:${cfg.port || 3131}/app`);
     console.log(`Config File:  ${cfgFile}`);
