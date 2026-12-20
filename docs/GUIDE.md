@@ -2,7 +2,7 @@
 
 This companion guide walks you through **everything from your first local setup to scoped keys, Telegram approvals, Docker, and free 24/7 Cloudflare Workers deployment**.
 
-> Looking for the quick overview and exact one-line integration commands? See the main [README](../README.md).
+> Looking for the quick overview and exact one-line integration commands? See the main [README](../README.md). To have a coding agent perform setup, use the [copy-paste setup prompt](SETUP_PROMPT.md).
 
 ---
 
@@ -88,6 +88,13 @@ On first run, MemVault:
 4. Opens `http://127.0.0.1:3131/app` in your browser (disable with `--no-open`).
 
 > Forgot your Owner Token later? Run `agent-memvault token`.
+
+The `YOUR_TOKEN` placeholder in connection examples means:
+- **Local install:** The random Owner Token printed when MemVault starts, also available with `agent-memvault token`.
+- **Cloudflare Workers or Docker:** A secret you generate and provide as `MEMORY_TOKEN` (at least 16 characters). For Cloudflare, `agent-memvault deploy` prints a randomly generated candidate and `npx wrangler secret put MEMORY_TOKEN` prompts for the value.
+- **A scoped agent key:** Create one in the dashboard under **Access → New key**. Copy the `amk_` value when it is shown; it cannot be displayed again later.
+
+The local Owner Token is not available from a website or account page: it is stored in `~/.memvault/config.json`. Do not commit or share it. For local client setup, `agent-memvault connect all` uses the local token without requiring you to copy it.
 
 ### Step 2 — Unlock the dashboard
 Paste your Owner Token into the **Unlock workspace** prompt. It stays in that browser tab's `sessionStorage` only.
@@ -239,6 +246,12 @@ npx wrangler secret put MEMORY_TOKEN
 npx wrangler deploy
 ```
 
+`MEMORY_TOKEN` is your own random secret, not a token issued by Cloudflare. Keep it private. `agent-memvault deploy` prints a randomly generated candidate, or generate one yourself in a terminal with:
+```bash
+node -e "console.log('mv_' + require('node:crypto').randomBytes(24).toString('base64url'))"
+```
+For Workers, run `npx wrangler secret put MEMORY_TOKEN` and enter the value when prompted. For Docker, put it in the ignored `.env` file as `MEMORY_TOKEN=<generated-value>` before running `docker compose up -d`. The deployed Owner Token unlocks the dashboard; for coding agents, create narrower `amk_` keys in **Access → New key** where possible.
+
 Or run the interactive guided helper:
 ```bash
 agent-memvault deploy
@@ -255,7 +268,8 @@ agent-memvault deploy
 ## 9. Running with Docker
 
 ```bash
-MEMORY_TOKEN=your-strong-random-token-here docker compose up -d
+# Add MEMORY_TOKEN=<your-random-token> to the ignored .env file, then:
+docker compose up -d
 ```
 
 - Data persists in `/data/memvault.db` via the `memvault_data` volume.

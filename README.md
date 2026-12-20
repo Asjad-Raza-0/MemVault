@@ -14,6 +14,7 @@
 <p>
   <a href="https://agent-memvault.pages.dev">Website</a> &nbsp;·&nbsp;
   <a href="docs/GUIDE.md">Full Guide</a> &nbsp;·&nbsp;
+  <a href="docs/SETUP_PROMPT.md">Coding-Agent Setup Prompt</a> &nbsp;·&nbsp;
   <a href="docs/AGENT_GUIDE.md">Agent Rules Template</a> &nbsp;·&nbsp;
   <a href="https://agent-memvault.pages.dev/docs.html">Online Docs</a> &nbsp;·&nbsp;
   <a href="https://www.npmjs.com/package/agent-memvault">npm</a> &nbsp;·&nbsp;
@@ -148,6 +149,16 @@ agent-memvault service install   # auto-start silently on login (Windows/macOS/L
 Or pass `--via-stdio` when connecting any tool (e.g., `agent-memvault connect all --via-stdio`) so the coding agent itself wakes MemVault automatically on launch with zero background service!
 
 > Lost your Owner Token? Run `agent-memvault token`.
+
+### Where to get `YOUR_TOKEN`
+
+`YOUR_TOKEN` is a placeholder, not a token you can retrieve from the MemVault website:
+
+- **Local setup:** Starting `agent-memvault` creates a random Owner Token automatically. Find it in the startup output or run `agent-memvault token`.
+- **Cloudflare Workers / Docker:** You create the Owner Token yourself and set it as the `MEMORY_TOKEN` secret/environment variable. For Workers, `agent-memvault deploy` prints a randomly generated candidate and `npx wrangler secret put MEMORY_TOKEN` prompts you to enter it. Use a unique random value of at least 16 characters.
+- **Scoped agent key:** In the dashboard, open **Access → New key**. The generated `amk_` key is shown once; use it in place of the Owner Token when connecting that agent.
+
+Never commit or share an Owner Token. For local setup, `agent-memvault connect all` reads the local token and configures detected clients for you.
 
 ### 2. Unlock the dashboard & (optionally) create scoped keys
 Sign in with the Owner Token printed in your terminal. For least-privilege access, open **Access → New key** to mint a separate `amk_` key per AI tool (or use your local Owner Token directly to get started fast).
@@ -327,6 +338,8 @@ Or launch the guided CLI helper:
 ```bash
 agent-memvault deploy
 ```
+
+For a copy-paste prompt that asks a coding agent to set up MemVault for you, see the [MemVault setup prompt](docs/SETUP_PROMPT.md).
 
 *(Optional bindings in `wrangler.toml.example`: `[ai]` + `[[vectorize]]` for semantic search, `[[r2_buckets]]` for daily `03:00 UTC` backups, and Cloudflare Access vars for the dashboard API.)*
 
