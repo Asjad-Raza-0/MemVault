@@ -1,0 +1,480 @@
+@import "tailwindcss";
+
+/* MemVault — Warm Research Journal Design System (synced with /app workspace) */
+@theme inline {
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-border-hi: var(--border-hi);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-acc: var(--acc);
+  --color-acc-hi: var(--acc-hi);
+  --color-acc-ink: var(--acc-ink);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-ink-bg: var(--ink-bg);
+  --color-ink-surface: var(--ink-surface);
+  --color-ink-border: var(--ink-border);
+  --color-ink-fg: var(--ink-fg);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-ink-acc: var(--ink-acc);
+}
+
+:root,
+[data-theme="light"] {
+  --bg: #FAF9F6;
+  --surface: #F3F0E9;
+  --surface-2: #EAE5DB;
+  --surface-3: #DFD9CD;
+  --border: #D6CFC2;
+  --border-hi: #B5AC9D;
+  --fg: #141413;
+  --muted: #4E4A43;
+  --subtle: #6B655C;
+  --acc: #B45338;
+  --acc-hi: #9A432B;
+  --acc-ink: #FAF9F6;
+  --acc-soft: rgba(180, 83, 56, 0.10);
+  --acc-glow: rgba(180, 83, 56, 0.20);
+  --acc-ring: rgba(180, 83, 56, 0.34);
+  --ok: #2E6A4F;
+  --ok-soft: rgba(46, 106, 79, 0.12);
+  --warn: #9A5D14;
+  --warn-soft: rgba(154, 93, 20, 0.12);
+  --ink-bg: #141413;
+  --ink-surface: #1E1D1B;
+  --ink-surface-2: #272521;
+  --ink-border: #34312C;
+  --ink-fg: #FAF9F6;
+  --ink-muted: #C6C0B4;
+  --ink-subtle: #9A9387;
+  --ink-acc: #D97757;
+  --ink-acc-soft: rgba(217, 119, 87, 0.16);
+  --grid-line: rgba(20, 20, 19, 0.065);
+  --grid-line-ink: rgba(250, 249, 246, 0.065);
+  --header-bg: rgba(250, 249, 246, 0.88);
+  --r: 2px;
+  --font: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #141413;
+  --surface: #1C1B19;
+  --surface-2: #252320;
+  --surface-3: #2F2C28;
+  --border: #322F2B;
+  --border-hi: #4B463F;
+  --fg: #F2EFE9;
+  --muted: #BDB7AC;
+  --subtle: #9A9387;
+  --acc: #D97757;
+  --acc-hi: #E69174;
+  --acc-ink: #141413;
+  --acc-soft: rgba(217, 119, 87, 0.14);
+  --acc-glow: rgba(217, 119, 87, 0.28);
+  --acc-ring: rgba(217, 119, 87, 0.40);
+  --ok: #65B58B;
+  --ok-soft: rgba(101, 181, 139, 0.15);
+  --warn: #E0A352;
+  --warn-soft: rgba(224, 163, 82, 0.15);
+  --ink-bg: #0D0D0C;
+  --ink-surface: #181715;
+  --ink-surface-2: #22201D;
+  --ink-border: #2C2925;
+  --ink-fg: #F2EFE9;
+  --ink-muted: #BDB7AC;
+  --ink-subtle: #928B7F;
+  --ink-acc: #D97757;
+  --ink-acc-soft: rgba(217, 119, 87, 0.18);
+  --grid-line: rgba(242, 239, 233, 0.055);
+  --grid-line-ink: rgba(242, 239, 233, 0.06);
+  --header-bg: rgba(20, 20, 19, 0.86);
+  color-scheme: dark;
+}
+
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 15.5px/1.62 var(--font);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: clip;
+    transition: background-color 0.22s ease, color 0.22s ease;
+  }
+  ::selection {
+    background: var(--acc-soft);
+    color: var(--fg);
+  }
+  a {
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-color: var(--border-hi);
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+    transition: color 0.16s ease, text-decoration-color 0.16s ease;
+  }
+  a:hover {
+    color: var(--acc-hi);
+    text-decoration-color: var(--acc);
+  }
+  :focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-serif);
+    color: var(--fg);
+    font-optical-sizing: auto;
+    text-wrap: balance;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 0.875em;
+    background: var(--surface-2);
+    padding: 1.5px 5px;
+    border-radius: var(--r);
+    color: var(--fg);
+    word-break: break-word;
+  }
+  p {
+    color: var(--muted);
+    max-width: 66ch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .mv-beam-runner,
+  .mv-beam-dash,
+  .mv-particle,
+  .mv-pulse-ring,
+  .mv-cursor {
+    animation: none !important;
+  }
+}
+
+/* Core layout & component classes inside @layer components so Tailwind v4 utilities override cleanly */
+@layer components {
+.mv-wrap {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+@media (max-width: 860px) {
+  .mv-wrap { padding: 0 18px; }
+}
+
+/* Architectural Buttons (flat secondary + signature flat-top / rounded-bottom primary) */
+.mv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 0;
+  border: 1px solid var(--border-hi);
+  background: transparent;
+  color: var(--fg);
+  font: 500 14.5px/1 var(--font);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.2s ease;
+}
+.mv-btn:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+  text-decoration: none;
+}
+.mv-btn-primary {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--bg);
+  font-weight: 600;
+  border-radius: 0 0 8px 8px;
+  position: relative;
+  overflow: hidden;
+}
+.mv-btn-primary:hover {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--acc-ink);
+  box-shadow: 0 10px 28px -8px var(--acc-glow);
+}
+.mv-btn-on-ink {
+  border-color: var(--ink-border);
+  color: var(--ink-fg);
+}
+.mv-btn-on-ink:hover {
+  background: var(--ink-surface-2);
+  border-color: var(--ink-muted);
+  color: var(--ink-fg);
+}
+
+/* Signature editorial alternating bands */
+.mv-band {
+  position: relative;
+  padding: 80px 0;
+  border-bottom: 1px solid var(--border);
+  scroll-margin-top: 64px;
+  background: var(--bg);
+}
+.mv-band-stone {
+  background: var(--surface);
+}
+.mv-band-ink {
+  background: var(--ink-bg);
+  color: var(--ink-fg);
+  border-bottom-color: var(--ink-border);
+}
+.mv-band-ink h2,
+.mv-band-ink h3 { color: var(--ink-fg); }
+.mv-band-ink p { color: var(--ink-muted); }
+.mv-band-ink a { color: var(--ink-fg); text-decoration-color: var(--ink-subtle); }
+.mv-band-ink a:hover { color: var(--ink-acc); text-decoration-color: var(--ink-acc); }
+.mv-band-ink code {
+  background: var(--ink-surface);
+  color: var(--ink-fg);
+  border: 1px solid var(--ink-border);
+}
+.mv-band:last-of-type { border-bottom: 0; }
+
+@media (max-width: 860px) {
+  .mv-band { padding: 56px 0; }
+}
+
+/* Display typography scale */
+.mv-h1 {
+  margin: 0 0 20px;
+  font-size: clamp(2.45rem, 5.1vw, 3.95rem);
+  font-weight: 500;
+  line-height: 1.03;
+  letter-spacing: -0.032em;
+  max-width: 15ch;
+}
+.mv-h2 {
+  margin: 0 0 12px;
+  font-size: clamp(1.75rem, 3.2vw, 2.55rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  max-width: 30ch;
+}
+.mv-h3 {
+  margin: 0 0 8px;
+  font-size: 1.24rem;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+.mv-h1 code,
+.mv-h2 code,
+.mv-h3 code {
+  font-size: 0.78em;
+  padding: 0 6px;
+  vertical-align: 0.05em;
+  border: 1px solid var(--border);
+  font-weight: 500;
+}
+} /* end @layer components */
+
+/* 21st.dev BorderBeam animation */
+@property --mv-beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes mv-beam-spin {
+  to { --mv-beam-angle: 360deg; }
+}
+.mv-beam-runner {
+  background: conic-gradient(
+    from var(--mv-beam-angle),
+    transparent 0deg,
+    transparent 290deg,
+    var(--acc-ring) 325deg,
+    var(--beam-color, var(--ink-acc)) 348deg,
+    transparent 360deg
+  );
+  animation: mv-beam-spin var(--beam-duration, 7s) linear infinite;
+}
+
+/* 21st.dev Animated SVG Beam flow */
+@keyframes mv-beam-flow {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+.mv-beam-dash {
+  stroke-dasharray: 22 78;
+  animation: mv-beam-flow var(--flow-duration, 2.6s) linear infinite;
+}
+
+/* Ambient terracotta particles */
+@keyframes mv-float-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.18; }
+  50% { transform: translate3d(var(--dx, 14px), var(--dy, -18px), 0) scale(1.22); opacity: 0.52; }
+}
+.mv-particle {
+  animation: mv-float-drift var(--dur, 11s) ease-in-out var(--delay, 0s) infinite;
+}
+
+/* Subtle hub pulse ring */
+@keyframes mv-pulse-ring {
+  0% { transform: scale(0.92); opacity: 0.55; }
+  100% { transform: scale(1.55); opacity: 0; }
+}
+.mv-pulse-ring {
+  animation: mv-pulse-ring 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Terminal cursor blink */
+@keyframes mv-cursor-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.mv-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 1.15em;
+  background: var(--ink-acc);
+  vertical-align: -0.2em;
+  margin-left: 3px;
+  animation: mv-cursor-blink 1.05s steps(1) infinite;
+}
+
+/* Tactile warm paper grain (ultra-subtle 2% noise) */
+.mv-grain::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.025;
+  background-image: radial-gradient(var(--fg) 0.6px, transparent 0.6px);
+  background-size: 4px 4px;
+}
+.mv-band-ink .mv-grain::before,
+.mv-band-ink.mv-grain::before {
+  opacity: 0.04;
+  background-image: radial-gradient(var(--ink-fg) 0.6px, transparent 0.6px);
+}
+
+/* Code snippet panel */
+.mv-snippet {
+  margin: 0;
+  padding: 18px 20px;
+  font: 13px/1.65 var(--mono);
+  overflow-x: auto;
+  white-space: pre;
+  max-width: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-hi) transparent;
+}
+.mv-snippet.wrap-cmd {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.mv-snippet.wrap-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font);
+  font-size: 14.5px;
+  line-height: 1.62;
+}
+
+/* Data tables */
+.mv-table-wrap {
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow-x: auto;
+  background: var(--bg);
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.mv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+  min-width: 540px;
+}
+.mv-table th,
+.mv-table td {
+  text-align: left;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.mv-table th {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+.mv-table tr:last-child td { border-bottom: 0; }
+.mv-table td.good { color: var(--ok); font-weight: 600; }
+
+/* Callout note */
+.mv-note {
+  margin-top: 16px;
+  padding: 14px 18px;
+  border-left: 3px solid var(--acc);
+  background: var(--surface);
+  font-size: 14px;
+  color: var(--muted);
+}
+.mv-band-stone .mv-note { background: var(--bg); }
+.mv-note strong { color: var(--fg); }
+
+/* Docs article typography */
+.mv-docs-body ol,
+.mv-docs-body ul {
+  color: var(--muted);
+  padding-left: 22px;
+  max-width: 68ch;
+  margin: 12px 0;
+}
+.mv-docs-body li {
+  margin-bottom: 10px;
+}
+.mv-docs-body li::marker {
+  color: var(--acc);
+  font-weight: 600;
+}
+.mv-docs-body blockquote {
+  margin: 14px 0;
+  padding: 13px 18px;
+  border-left: 3px solid var(--acc);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 1.08rem;
+}
+
+/* Custom hairline scrollbars */
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border-hi); border: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:hover { background: var(--acc); }
