@@ -5,6 +5,7 @@
 
 <p>
   <a href="https://www.npmjs.com/package/agent-memvault"><img src="https://img.shields.io/npm/v/agent-memvault?color=2A9D8F&label=npm" alt="npm version" /></a>
+  <a href="https://m8ven.ai/mcp/asjad-raza-0/memvault?s=readme"><img src="https://m8ven.ai/badge/mcp/asjad-raza-0/memvault" alt="M8ven Score" /></a>
   <a href="https://github.com/Asjad-Raza-0/MemVault/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-2A9D8F" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22.5.0-34B888" alt="Node.js >= 22.5.0" />
   <img src="https://img.shields.io/badge/MCP-2024--11--05%20%E2%80%93%202026--07--28-45C0B2" alt="MCP compatible" />
@@ -16,6 +17,7 @@
   <a href="docs/GUIDE.md">Full Guide</a> &nbsp;·&nbsp;
   <a href="docs/AGENT_GUIDE.md">Agent Rules Template</a> &nbsp;·&nbsp;
   <a href="https://agent-memvault.pages.dev/docs.html">Online Docs</a> &nbsp;·&nbsp;
+  <a href="PRIVACY.md">Privacy Policy</a> &nbsp;·&nbsp;
   <a href="https://www.npmjs.com/package/agent-memvault">npm</a> &nbsp;·&nbsp;
   <a href="https://t.me/TheMemVault_bot">Telegram Bot</a> &nbsp;·&nbsp;
   <a href="https://github.com/Asjad-Raza-0/MemVault/issues">Issues</a>
@@ -525,4 +527,4 @@ docs/                   GUIDE.md & README media assets
 
 ## License
 
-Released under the [MIT License](LICENSE). Built with care for open-source AI workflows.
+Released under the [MIT License](LICENSE). See the [Privacy Policy](PRIVACY.md) for data-handling details. Built with care for open-source AI workflows.

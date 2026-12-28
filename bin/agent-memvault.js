@@ -709,9 +709,7 @@ async function cmdUpdate(flags) {
     return;
   }
   console.log(`\nInstalling agent-memvault@${upd.latest} globally via npm...`);
-  const res = process.platform === "win32"
-    ? spawnSync(`npm install -g agent-memvault@latest`, { stdio: "inherit", shell: true })
-    : spawnSync("npm", ["install", "-g", "agent-memvault@latest"], { stdio: "inherit", shell: false });
+  const res = runNpmCli("npm", ["install", "-g", "agent-memvault@latest"], { stdio: "inherit" });
   if (res.status !== 0) {
     console.error("\n✗ Update failed. Run manually: npm install -g agent-memvault@latest\n");
     process.exit(res.status || 1);
@@ -726,19 +724,85 @@ async function cmdUpdate(flags) {
   console.log(`\n✓ Updated to agent-memvault v${upd.latest}!\n`);
 }
 
-function commandExists(bin) {
+function whereAll(bin) {
   const probe = process.platform === "win32" ? "where" : "which";
-  const r = spawnSync(probe, [bin], { stdio: "ignore", shell: false });
-  return r.status === 0;
+  const r = spawnSync(probe, [bin], { encoding: "utf8", shell: false });
+  if (r.status !== 0 || !r.stdout) return [];
+  return r.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+}
+
+function findNpmCliScript(tool) {
+  const cliFile = `${tool}-cli.js`;
+  const candidates = [];
+  if (tool === "npm" && process.env.npm_execpath && /\.(?:js|cjs|mjs)$/i.test(process.env.npm_execpath)) {
+    candidates.push(process.env.npm_execpath);
+  }
+  candidates.push(join(dirname(process.execPath), "node_modules", "npm", "bin", cliFile));
+  if (process.platform === "win32") {
+    if (process.env.APPDATA) candidates.push(join(process.env.APPDATA, "npm", "node_modules", "npm", "bin", cliFile));
+    for (const p of whereAll(tool)) {
+      candidates.push(join(dirname(p), "node_modules", "npm", "bin", cliFile));
+    }
+  }
+  for (const c of candidates) {
+    if (c && existsSync(c)) return c;
+  }
+  return null;
+}
+
+function runNpmCli(tool, args, opts = { stdio: "inherit" }) {
+  const cliScript = findNpmCliScript(tool);
+  if (cliScript) {
+    return spawnSync(process.execPath, [cliScript, ...args], { ...opts, shell: false });
+  }
+  if (process.platform !== "win32") {
+    return spawnSync(tool, args, { ...opts, shell: false });
+  }
+  return { status: 1, error: new Error(`Could not locate ${tool}-cli.js without a shell`) };
+}
+
+function resolveCmdShimTarget(cmdPath) {
+  try {
+    const text = readFileSync(cmdPath, "utf8");
+    const baseDir = dirname(cmdPath);
+    const jsMatch = text.match(/(?:%dp0%|%~dp0)[\\/]?([^"\r\n]+?\.(?:c?m?js))"/i);
+    if (jsMatch) {
+      const rel = jsMatch[1].replace(/^[\\/]+/, "").replace(/[\\/]+/g, "/");
+      const target = resolve(baseDir, rel);
+      if (existsSync(target)) return { cmd: process.execPath, prefixArgs: [target] };
+    }
+    const exeMatch = text.match(/(?:%dp0%|%~dp0)[\\/]?([^"\r\n]+?\.exe)"/i);
+    if (exeMatch) {
+      const rel = exeMatch[1].replace(/^[\\/]+/, "").replace(/[\\/]+/g, "/");
+      const target = resolve(baseDir, rel);
+      if (existsSync(target)) return { cmd: target, prefixArgs: [] };
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+function commandExists(bin) {
+  return whereAll(bin).length > 0;
 }
 
 function runNative(bin, args) {
-  // On Windows, npm/CLI shims (*.cmd) need shell execution; quote args with spaces safely.
-  if (process.platform === "win32") {
-    const quoted = args.map((a) => (/[\s"&|<>^()]/.test(a) ? `"${String(a).replace(/"/g, '\\"')}"` : String(a)));
-    return spawnSync(`${bin} ${quoted.join(" ")}`, { stdio: "inherit", shell: true });
+  if (process.platform !== "win32") {
+    return spawnSync(bin, args, { stdio: "inherit", shell: false });
   }
-  return spawnSync(bin, args, { stdio: "inherit", shell: false });
+  const matches = whereAll(bin);
+  const directExe = matches.find((m) => /\.(exe|com)$/i.test(m) && existsSync(m));
+  if (directExe) {
+    return spawnSync(directExe, args, { stdio: "inherit", shell: false });
+  }
+  for (const m of matches) {
+    if (/\.(cmd|bat)$/i.test(m)) {
+      const resolved = resolveCmdShimTarget(m);
+      if (resolved) {
+        return spawnSync(resolved.cmd, [...resolved.prefixArgs, ...args], { stdio: "inherit", shell: false });
+      }
+    }
+  }
+  return { status: 1, error: new Error(`Could not invoke ${bin} directly without a shell`) };
 }
 
 function mergeJsonFile(filePath, mutator) {
@@ -1234,7 +1298,7 @@ async function cmdDeploy() {
   console.log("\nMemVault — Free 24/7 Deploy to YOUR OWN Cloudflare Account\n");
   console.log("Your data stays 100% inside your own Cloudflare account ($0 free tier).\n");
 
-  const check = spawnSync("npx", ["wrangler", "--version"], { stdio: "pipe", shell: true });
+  const check = runNpmCli("npx", ["wrangler", "--version"], { stdio: "pipe" });
   if (check.status !== 0) {
     console.log("Installing/running Wrangler requires npm & internet access.");
     rl.close();
@@ -1242,7 +1306,7 @@ async function cmdDeploy() {
   }
 
   console.log("Step 1: Verify Cloudflare login");
-  const who = spawnSync("npx", ["wrangler", "whoami"], { stdio: "inherit", shell: true });
+  const who = runNpmCli("npx", ["wrangler", "whoami"], { stdio: "inherit" });
   if (who.status !== 0) {
     console.log("Run `npx wrangler login` first, then rerun `agent-memvault deploy`.");
     rl.close();

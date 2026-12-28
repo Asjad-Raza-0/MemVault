@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { execFile } from "node:child_process";
@@ -629,4 +629,185 @@ test("CLI token --raw, MEMORY_TOKEN override consistency, bare flag safety, and 
   assert.match(cfgOut, /https:\/\/example\.workers\.dev\/mcp/);
   assert.ok(cfgOut.includes(`Bearer ${tok}`), "expected real config token instead of 'true'");
   assert.ok(!cfgOut.includes("Bearer true"), "bare --token must not turn into 'true'");
+});
+
+test("all 40 tools declare explicit boolean annotations and remaining 12 tools work end-to-end", async (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), "memvault-full-tools-"));
+  const dbPath = resolve(dir, "tools.db");
+  const srv = await startNodeServer({
+    host: "127.0.0.1",
+    port: 0,
+    dbPath,
+    memoryToken: OWNER_TOKEN,
+    enableTelegram: false,
+    localMode: true
+  });
+
+  t.after(async () => {
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // 1. All 40 tools declare explicit boolean readOnlyHint, destructiveHint, idempotentHint, openWorldHint
+  const listed = await rpc(srv.url, OWNER_TOKEN, "tools/list");
+  const allTools = listed.result.tools;
+  assert.equal(allTools.length, 40, `expected 40 tools, got ${allTools.length}`);
+  const hintKeys = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
+  for (const tool of allTools) {
+    assert.ok(tool.annotations && typeof tool.annotations === "object", `${tool.name} missing annotations`);
+    for (const k of hintKeys) {
+      assert.equal(typeof tool.annotations[k], "boolean", `${tool.name}.annotations.${k} must be boolean`);
+    }
+  }
+
+  // 2. CLI contains zero shell: true calls
+  const cliSrc = readFileSync(resolve(process.cwd(), "bin/agent-memvault.js"), "utf8");
+  assert.doesNotMatch(cliSrc, /shell:\s*true/, "CLI must not pass shell: true");
+
+  // 3. Project listing (list_projects)
+  const up = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "upsert_project",
+    arguments: { slug: "cov-app", name: "Coverage App", goal: "Exercise all 40 tools" }
+  });
+  assert.equal(up.result.isError, false);
+  const projs = await rpc(srv.url, OWNER_TOKEN, "tools/call", { name: "list_projects", arguments: {} });
+  assert.equal(projs.result.isError, false);
+  assert.match(projs.result.content[0].text, /cov-app/);
+
+  // 4. Create notes + edit to record history, then test list_memories & memory_history
+  await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "remember",
+    arguments: { project: "cov-app", kind: "decision", title: "Primary note", content: "v1 text with secret-ish email", tags: ["core"], agent: "tester" }
+  });
+  await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "update_memory",
+    arguments: { id: 1, content: "v2 text updated with phone 555-0100", agent: "tester" }
+  });
+  const listedMems = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "list_memories",
+    arguments: { project: "cov-app", kind: "decision", limit: 10 }
+  });
+  assert.equal(listedMems.result.isError, false);
+  assert.match(listedMems.result.content[0].text, /Primary note/);
+
+  const hist = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "memory_history",
+    arguments: { id: 1, limit: 5 }
+  });
+  assert.equal(hist.result.isError, false);
+  assert.match(hist.result.content[0].text, /v1/);
+
+  // 5. redact_memory scrubs terms in note and history
+  const red = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "redact_memory",
+    arguments: { id: 1, terms: ["555-0100"], purge_history: false }
+  });
+  assert.equal(red.result.isError, false);
+  const afterRed = await rpc(srv.url, OWNER_TOKEN, "tools/call", { name: "get_memory", arguments: { ids: [1] } });
+  assert.doesNotMatch(afterRed.result.content[0].text, /555-0100/);
+  assert.match(afterRed.result.content[0].text, /\[REDACTED\]/);
+
+  // 6. merge_memories merges duplicate source into target
+  await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "remember",
+    arguments: { project: "cov-app", kind: "fact", title: "Dup note", content: "Extra detail to merge", tags: ["merged"], agent: "tester" }
+  });
+  const mrg = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "merge_memories",
+    arguments: { target_id: 1, source_ids: [2], agent: "tester" }
+  });
+  assert.equal(mrg.result.isError, false);
+  assert.match(mrg.result.content[0].text, /Merged #2 into #1/);
+
+  // 7. supersede_memory marks old note superseded by new note
+  await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "remember",
+    arguments: { project: "cov-app", kind: "decision", title: "Replacement note", content: "New canonical decision", agent: "tester" }
+  });
+  const sup = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "supersede_memory",
+    arguments: { old_id: 1, new_id: 3 }
+  });
+  assert.equal(sup.result.isError, false);
+  assert.match(sup.result.content[0].text, /#1 .* superseded by #3/);
+
+  // 8. forget_memory archives note (and permanent delete requires confirm=true)
+  const fgt = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "forget_memory",
+    arguments: { id: 3 }
+  });
+  assert.equal(fgt.result.isError, false);
+  assert.match(fgt.result.content[0].text, /Archived #3/);
+
+  const fgtNoConfirm = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "forget_memory",
+    arguments: { id: 3, permanent: true }
+  });
+  assert.equal(fgtNoConfirm.result.isError, true);
+
+  const fgtPerm = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "forget_memory",
+    arguments: { id: 3, permanent: true, confirm: true }
+  });
+  assert.equal(fgtPerm.result.isError, false);
+  assert.match(fgtPerm.result.content[0].text, /Permanently deleted #3/);
+
+  // 9. list_sessions, get_session, delete_session
+  const sSave = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "save_session",
+    arguments: { project: "cov-app", summary: "Session for tool coverage.", completed: ["Added checks"], agent: "tester" }
+  });
+  assert.equal(sSave.result.isError, false);
+  const sList = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "list_sessions",
+    arguments: { project: "cov-app", limit: 5 }
+  });
+  assert.equal(sList.result.isError, false);
+  assert.match(sList.result.content[0].text, /Session for tool coverage/);
+
+  const sGet = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "get_session",
+    arguments: { id: 1 }
+  });
+  assert.equal(sGet.result.isError, false);
+  assert.match(sGet.result.content[0].text, /Added checks/);
+
+  const sDel = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "delete_session",
+    arguments: { id: 1, confirm: true }
+  });
+  assert.equal(sDel.result.isError, false);
+  assert.match(sDel.result.content[0].text, /Deleted session #1/);
+
+  // 10. list_proposals and reject_proposal via a propose-only key
+  const kRes = await fetch(`${srv.url}/api/keys`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${OWNER_TOKEN}` },
+    body: JSON.stringify({ name: "prop-tester", global_access: "none", grants: { "cov-app": "propose" } })
+  });
+  assert.equal(kRes.status, 201);
+  const propKey = (await kRes.json()).token;
+
+  const pSave = await rpc(srv.url, propKey, "tools/call", {
+    name: "remember",
+    arguments: { project: "cov-app", kind: "note", title: "Draft proposal", content: "Owner will reject this.", agent: "prop-tester" }
+  });
+  assert.equal(pSave.result.isError, false);
+  const pIdMatch = /#(\d+)/.exec(pSave.result.content[0].text);
+  assert.ok(pIdMatch, "expected proposal id");
+  const propId = Number(pIdMatch[1]);
+
+  const pList = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "list_proposals",
+    arguments: { project: "cov-app" }
+  });
+  assert.equal(pList.result.isError, false);
+  assert.match(pList.result.content[0].text, /Draft proposal/);
+
+  const pRej = await rpc(srv.url, OWNER_TOKEN, "tools/call", {
+    name: "reject_proposal",
+    arguments: { type: "entry", id: propId }
+  });
+  assert.equal(pRej.result.isError, false);
+  assert.match(pRej.result.content[0].text, /Rejected/i);
 });

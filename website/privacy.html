@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Privacy Policy — MemVault</title>
+<meta name="description" content="Privacy policy for MemVault (agent-memvault): local-first persistent shared memory over MCP with zero central database and zero telemetry.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B45338' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 3 4 7.5v9L12 21l8-4.5v-9L12 3z'/%3E%3Cpath d='M4 7.5 12 12l8-4.5M12 12v9'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+<script>(function(){try{var s=localStorage.getItem('mv_site_theme');if(s==='dark'||s==='light')document.documentElement.setAttribute('data-theme',s);}catch(e){}})();</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3z"/><path d="M4 7.5 12 12l8-4.5"/><path d="M12 12v9"/></svg>
+      <span>MemVault</span>
+    </a>
+    <nav class="nav-links" aria-label="Privacy navigation">
+      <a href="index.html">Overview</a>
+      <a href="docs.html">Docs</a>
+      <a href="privacy.html" aria-current="page">Privacy</a>
+      <a href="https://github.com/Asjad-Raza-0/MemVault">GitHub</a>
+    </nav>
+    <div class="header-actions">
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch color theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
+      </button>
+      <button id="menu-toggle" class="icon-btn menu-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-drawer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </div>
+  <div id="mobile-drawer" class="mobile-drawer">
+    <nav aria-label="Mobile navigation">
+      <a href="index.html">Overview</a>
+      <a href="docs.html">Documentation</a>
+      <a href="privacy.html" aria-current="page">Privacy</a>
+      <a href="https://github.com/Asjad-Raza-0/MemVault">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap docs-grid">
+  <aside class="docs-nav" aria-label="Table of contents">
+    <a href="#storage">Where your data lives</a>
+    <a href="#credentials">Credentials &amp; tokens</a>
+    <a href="#outbound">Outbound connections</a>
+    <a href="#clients">Third-party AI clients</a>
+    <a href="#controls">Retention &amp; deletion</a>
+    <a href="#contact">Changes &amp; contact</a>
+  </aside>
+
+  <article class="docs-body">
+    <section id="overview">
+      <h1>Privacy policy</h1>
+      <p class="lead"><strong>Effective date:</strong> December 28, 2026. MemVault (<code>agent-memvault</code>) is an open-source, self-hosted, local-first MCP server. Project maintainers do <strong>not</strong> operate a central database for your memories and do <strong>not</strong> collect telemetry, analytics, or advertising identifiers.</p>
+    </section>
+
+    <section id="storage">
+      <h2>1. Where your data lives</h2>
+      <p>Your memories, projects, sessions, links, version history, API key hashes, and audit logs live exclusively in storage you control:</p>
+      <ul>
+        <li><strong>Local mode (default):</strong> SQLite on your machine (<code>~/.memvault/memvault.db</code> or <code>DB_PATH</code>), plus optional daily backups in <code>~/.memvault/backups/</code>.</li>
+        <li><strong>Cloudflare Workers mode (optional):</strong> A D1 SQLite database inside <strong>your own</strong> Cloudflare account, with optional Workers AI, Vectorize, and R2 backups in the same account.</li>
+        <li><strong>Docker mode (optional):</strong> A SQLite file inside your own mounted volume (e.g. <code>/data/memvault.db</code>).</li>
+      </ul>
+      <p>MemVault maintainers have no access to any of those databases.</p>
+    </section>
+
+    <section id="credentials">
+      <h2>2. Credentials and tokens</h2>
+      <ul>
+        <li>Owner tokens (<code>MEMORY_TOKEN</code>, <code>MEMORY_TOKEN_2</code>) and scoped agent keys (<code>amk_...</code>) are read from environment variables or stored locally in <code>~/.memvault/config.json</code> (mode <code>0600</code>). API keys in the database are stored as SHA-256 hashes.</li>
+        <li>A built-in secret blocker (16 patterns) refuses to save API keys, private keys, JWTs, database URLs with passwords, and similar credentials.</li>
+        <li>Possible personal data (emails, phone numbers, SSN-like numbers, and Luhn-valid cards) written by non-owner keys is flagged for owner review when PII policy enforcement is enabled.</li>
+      </ul>
+    </section>
+
+    <section id="outbound">
+      <h2>3. Outbound network connections</h2>
+      <ul>
+        <li><strong>npm update check (optional):</strong> Fetches public metadata from <code>https://registry.npmjs.org/agent-memvault/latest</code>. No memories, tokens, project names, or user identifiers are sent. Set <code>CI=1</code> to disable.</li>
+        <li><strong>Telegram Guard — Direct mode (optional):</strong> If you supply your own <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code>, requests go directly to <code>https://api.telegram.org</code>.</li>
+        <li><strong>Telegram Guard — Shared Relay mode (optional):</strong> If you opt in to <code>TELEGRAM_RELAY_URL</code>, notification text is forwarded in transit only and is <strong>never stored</strong>. Only short-lived button decisions (up to 15 minutes, deleted once polled) and numeric chat IDs for release broadcasts (opt out anytime via <code>/mute</code>) stay in Cloudflare KV. Use your own <code>@BotFather</code> token for zero-relay operation.</li>
+        <li><strong>Cloudflare bindings (optional):</strong> When deployed on your own Cloudflare account with Workers AI, Vectorize, or R2 enabled, note text is sent only to your own account bindings.</li>
+        <li><strong>Dashboard fonts:</strong> The web dashboard (<code>/app</code>) may request fonts from <code>fonts.googleapis.com</code> in your browser.</li>
+      </ul>
+    </section>
+
+    <section id="clients">
+      <h2>4. MCP clients and third-party AI providers</h2>
+      <p>When you connect an AI client (Claude Code, Claude Desktop, Claude.ai, ChatGPT, Codex, OpenCode, Gemini CLI, Antigravity CLI, VS Code, Cursor, or Windsurf) to your MemVault server, any notes returned by MCP tools are processed by that client under its own privacy policy and terms.</p>
+    </section>
+
+    <section id="controls">
+      <h2>5. Data retention, export, and deletion</h2>
+      <ul>
+        <li><strong>Export:</strong> Use <code>export_memory</code> or <code>agent-memvault export</code> (JSON format 3), or <code>export_rules_md</code> (Markdown).</li>
+        <li><strong>Redact:</strong> Use <code>redact_memory</code> to scrub sensitive text from a note and its version history.</li>
+        <li><strong>Delete:</strong> Use <code>forget_memory</code>, <code>bulk_forget</code>, <code>delete_session</code>, or <code>delete_project</code>, or remove your local SQLite file / D1 database directly.</li>
+        <li><strong>Shared relay:</strong> Send <code>/mute</code> in Telegram to stop release alerts; pending approval decisions expire within 15 minutes.</li>
+      </ul>
+    </section>
+
+    <section id="contact">
+      <h2>6. Children's privacy, changes, and contact</h2>
+      <p>MemVault is a developer tool not directed at children under 13 and does not knowingly collect personal information from children.</p>
+      <p>Policy updates are tracked in <a href="https://github.com/Asjad-Raza-0/MemVault/blob/main/PRIVACY.md">PRIVACY.md on GitHub</a>. For questions or security reports, open an issue at <a href="https://github.com/Asjad-Raza-0/MemVault/issues">github.com/Asjad-Raza-0/MemVault/issues</a>.</p>
+    </section>
+  </article>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>MemVault v3.5.1 — MIT Licensed open-source project</span>
+    <div class="footer-links">
+      <a href="index.html">Home</a>
+      <a href="docs.html">Documentation</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/Asjad-Raza-0/MemVault">GitHub</a>
+      <a href="https://www.npmjs.com/package/agent-memvault">npm: agent-memvault</a>
+    </div>
+  </div>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>

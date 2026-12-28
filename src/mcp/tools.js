@@ -1548,7 +1548,7 @@ const TOOLS = [
     name: "get_context",
     description: "CALL THIS FIRST in every session. Returns a SHORT briefing (sized by a token budget): the user's rules, plus for the given project its goal, last session, constraints/things to avoid, todos, decisions and gotchas. Notes that do not fit are listed by title only; read them with get_memory. Without a project it lists the projects your key can use.",
     inputSchema: { type: "object", properties: { project: S("Project slug: the repo/folder name or git repo name (aliases work). Omit to see the project list."), query: S("Optional: keywords to pull in related notes."), pack: S("Optional size/focus: minimal | default | coding | planning | full."), budget_tokens: { type: "integer", description: "Optional token budget override (500-8000)." }, include_global: { type: "boolean", description: "Include global rules/profile notes (default true; pass false to skip global notes)." } } },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "save_session",
@@ -1565,7 +1565,8 @@ const TOOLS = [
         agent: S("Your name, e.g. claude-code, opencode, antigravity, codex.")
       },
       required: ["project", "summary"]
-    }
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "remember",
@@ -1585,7 +1586,8 @@ const TOOLS = [
         agent: S("Your name, e.g. claude-code, opencode, antigravity, codex.")
       },
       required: ["project", "kind", "title", "content"]
-    }
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "search_memory",
@@ -1608,13 +1610,13 @@ const TOOLS = [
       },
       required: ["query"]
     },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "get_memory",
     description: "Read the full text of specific notes by id (supports bulk up to 25 ids), with their links.",
     inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "integer" }, description: "Note ids, max 25." } }, required: ["ids"] },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "memory_history",
@@ -1627,7 +1629,7 @@ const TOOLS = [
       },
       required: ["id"]
     },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "list_memories",
@@ -1649,7 +1651,7 @@ const TOOLS = [
         offset: { type: "integer", description: "Pagination offset (default 0)." }
       }
     },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "list_sessions",
@@ -1663,7 +1665,7 @@ const TOOLS = [
         offset: { type: "integer", description: "Pagination offset (default 0)." }
       }
     },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "get_session",
@@ -1675,7 +1677,7 @@ const TOOLS = [
         ids: { type: "array", items: { type: "integer" }, description: "Session ids (max 10)." }
       }
     },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "update_memory",
@@ -1697,24 +1699,26 @@ const TOOLS = [
         agent: S("Your name.")
       },
       required: ["id"]
-    }
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "forget_memory",
     description: "Archive a note (default, recoverable via update_memory status=active), or permanently delete if permanent=true and confirm=true (auto-archives immediately while awaiting Telegram/owner approval).",
     inputSchema: { type: "object", properties: { id: { type: "integer", description: "Note id." }, permanent: { type: "boolean", description: "Delete forever (owner/Telegram only; default false)." }, confirm: { type: "boolean", description: "Must be true when permanent=true." }, redact: { type: "boolean", description: "Also redact title/content and purge version history when archiving." } }, required: ["id"] },
-    annotations: { destructiveHint: true }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "bulk_forget",
     description: "Archive multiple notes at once (up to 50 ids), or permanently delete if owner + permanent=true + confirm=true (gated behind Telegram approval when enabled, auto-archiving immediately while awaiting approval).",
     inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "integer" }, description: "Note ids (max 50)." }, permanent: { type: "boolean", description: "Owner/Telegram-gated permanent delete." }, confirm: { type: "boolean", description: "Must be true when permanent=true." } }, required: ["ids"] },
-    annotations: { destructiveHint: true }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "restore_memory",
     description: "Restore an archived, done, or superseded note back to active status.",
-    inputSchema: { type: "object", properties: { id: { type: "integer", description: "Note id to restore." }, agent: S("Your name.") }, required: ["id"] }
+    inputSchema: { type: "object", properties: { id: { type: "integer", description: "Note id to restore." }, agent: S("Your name.") }, required: ["id"] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "remember_batch",
@@ -1746,7 +1750,8 @@ const TOOLS = [
         }
       },
       required: ["items"]
-    }
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "revert_memory",
@@ -1759,18 +1764,20 @@ const TOOLS = [
         agent: S("Your name.")
       },
       required: ["id", "version"]
-    }
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "redact_memory",
     description: "Scrub personal or sensitive text from a note AND its version history (replaces specified terms with [REDACTED], or scrubs the whole note if terms are omitted).",
     inputSchema: { type: "object", properties: { id: { type: "integer", description: "Note id." }, terms: { type: "array", items: { type: "string" }, description: "Exact substrings to redact (omit to redact the entire note)." }, purge_history: { type: "boolean", description: "Delete all prior snapshots (default true)." } }, required: ["id"] },
-    annotations: { destructiveHint: true }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "merge_memories",
     description: "Merge duplicate/overlapping notes (source_ids) into one primary note (target_id), combining tags/content and marking sources superseded.",
-    inputSchema: { type: "object", properties: { target_id: { type: "integer", description: "Primary note id to keep." }, source_ids: { type: "array", items: { type: "integer" }, description: "Duplicate note ids to merge and supersede." }, content: S("Optional custom merged content."), agent: S("Your name.") }, required: ["target_id", "source_ids"] }
+    inputSchema: { type: "object", properties: { target_id: { type: "integer", description: "Primary note id to keep." }, source_ids: { type: "array", items: { type: "integer" }, description: "Duplicate note ids to merge and supersede." }, content: S("Optional custom merged content."), agent: S("Your name.") }, required: ["target_id", "source_ids"] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "update_session",
@@ -1787,30 +1794,32 @@ const TOOLS = [
         agent: S("Optional updated agent name.")
       },
       required: ["id"]
-    }
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "delete_session",
     description: "Delete a session handoff by id (owner/Telegram only).",
     inputSchema: { type: "object", properties: { id: { type: "integer", description: "Session id." }, confirm: { type: "boolean", description: "Must be true." } }, required: ["id", "confirm"] },
-    annotations: { destructiveHint: true }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "export_memory",
     description: "Export accessible projects, memories, sessions, graph links, and version history as JSON (format 3).",
     inputSchema: { type: "object", properties: { project: S("Optional project slug or \"all\"."), include_inactive: { type: "boolean", description: "Include archived/done/superseded notes." }, include_history: { type: "boolean", description: "Include version snapshots (default true)." } } },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "import_memory",
     description: "Import/restore projects, memories, sessions, graph links, and version history from an export JSON object (owner only).",
-    inputSchema: { type: "object", properties: { data: { type: "object", description: "JSON backup object with projects/entries/sessions/links/versions arrays." } }, required: ["data"] }
+    inputSchema: { type: "object", properties: { data: { type: "object", description: "JSON backup object with projects/entries/sessions/links/versions arrays." } }, required: ["data"] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "memory_stats",
     description: "Health check and statistics: DB/semantic search/backups status, note counts, stale (>90d) notes, expiring notes, and pending proposals.",
     inputSchema: { type: "object", properties: {} },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "export_rules_md",
@@ -1825,47 +1834,49 @@ const TOOLS = [
         include_gotchas: { type: "boolean", description: "Include gotchas & lessons (default true)." }
       }
     },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "list_tags",
     description: "List existing tags with note counts so agents reuse canonical tag names.",
     inputSchema: { type: "object", properties: { project: S("Optional project slug, \"global\", or \"all\"."), include_inactive: { type: "boolean", description: "Include archived/done/superseded notes." } } },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "get_related",
     description: "Walk graph links (depends_on, blocks, relates_to, derived_from, supersedes) from a note id up to depth 2.",
     inputSchema: { type: "object", properties: { id: { type: "integer", description: "Starting note id." }, depth: { type: "integer", description: "Traversal depth: 1 or 2 (default 1)." } }, required: ["id"] },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "check_duplicates",
     description: "Dry-run duplicate check before saving a note; returns existing candidate IDs to update or merge instead of creating clutter.",
     inputSchema: { type: "object", properties: { project: S("Project slug or \"global\"."), title: S("Proposed note title."), content: S("Optional proposed note content.") }, required: ["project", "title"] },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "list_expiring",
     description: "List active notes expiring within the next N days (default 7).",
     inputSchema: { type: "object", properties: { project: S("Optional project slug, \"global\", or \"all\"."), days: { type: "integer", description: "Lookahead window in days (default 7, max 365)." }, limit: { type: "integer", description: "Max results (default 25, max 50)." } } },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "review_stale",
     description: "List active notes not updated in more than N days (default 90) so agents can refresh, mark done, or archive them.",
     inputSchema: { type: "object", properties: { project: S("Optional project slug, \"global\", or \"all\"."), days: { type: "integer", description: "Stale threshold in days (default 90)." }, limit: { type: "integer", description: "Max results (default 25, max 50)." } } },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "link_memories",
     description: "Link two notes (relates_to, depends_on, supersedes, blocks, derived_from) so related notes can be found together. Needs write access to the source note and read access to the target.",
-    inputSchema: { type: "object", properties: { src: { type: "integer", description: "Source note id." }, dst: { type: "integer", description: "Target note id." }, rel: { type: "string", enum: LINK_RELS, description: "Relation (default relates_to)." }, remove: { type: "boolean", description: "Remove the link instead." } }, required: ["src", "dst"] }
+    inputSchema: { type: "object", properties: { src: { type: "integer", description: "Source note id." }, dst: { type: "integer", description: "Target note id." }, rel: { type: "string", enum: LINK_RELS, description: "Relation (default relates_to)." }, remove: { type: "boolean", description: "Remove the link instead." } }, required: ["src", "dst"] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "supersede_memory",
     description: "Atomically mark an older note (old_id) as superseded by a newer note (new_id) and add a supersedes link.",
-    inputSchema: { type: "object", properties: { old_id: { type: "integer", description: "Outdated note id to mark superseded." }, new_id: { type: "integer", description: "Replacement note id." } }, required: ["old_id", "new_id"] }
+    inputSchema: { type: "object", properties: { old_id: { type: "integer", description: "Outdated note id to mark superseded." }, new_id: { type: "integer", description: "Replacement note id." } }, required: ["old_id", "new_id"] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "upsert_project",
@@ -1881,36 +1892,38 @@ const TOOLS = [
         aliases: { type: "array", items: { type: "string" }, description: "Other names for this project to add." }
       },
       required: ["slug"]
-    }
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "list_projects",
     description: "List the projects your key can use, with note counts, last activity, aliases and your access level.",
     inputSchema: { type: "object", properties: { include_archived: { type: "boolean", description: "Include archived projects." } } },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "rename_project",
     description: "Rename a project slug atomically across entries, sessions, and grants (owner only). Keeps old slug as an alias by default.",
-    inputSchema: { type: "object", properties: { old_slug: S("Current project slug."), new_slug: S("New project slug."), name: S("Optional new human-friendly name."), keep_alias: { type: "boolean", description: "Keep old slug as an alias (default true)." } }, required: ["old_slug", "new_slug"] }
+    inputSchema: { type: "object", properties: { old_slug: S("Current project slug."), new_slug: S("New project slug."), name: S("Optional new human-friendly name."), keep_alias: { type: "boolean", description: "Keep old slug as an alias (default true)." } }, required: ["old_slug", "new_slug"] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "delete_project",
     description: "Delete (or archive) a project and its notes/sessions (owner only, gated behind Telegram approval when enabled). Omit confirm for a dry-run count.",
     inputSchema: { type: "object", properties: { slug: S("Project slug to delete."), confirm: { type: "boolean", description: "Must be true to execute deletion." }, archive_entries_only: { type: "boolean", description: "Archive the project and its notes instead of deleting permanently." } }, required: ["slug"] },
-    annotations: { destructiveHint: true }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "get_approval_status",
     description: "Check the status (pending, approved, denied, expired) of a Telegram approval request (#req_...).",
     inputSchema: { type: "object", properties: { id: S("Approval request id, e.g. req_c397c2f9f964.") }, required: ["id"] },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "list_approvals",
     description: "List recent Telegram approval requests (owners see all; scoped keys see only their own).",
     inputSchema: { type: "object", properties: { status: { type: "string", enum: ["all", "pending", "approved", "denied", "expired", "consumed", "processing"], description: "Optional status filter." }, limit: { type: "integer", description: "Max requests to return (default 15, max 50)." } } },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "list_proposals",
@@ -1922,23 +1935,25 @@ const TOOLS = [
         limit: { type: "integer", description: "Max per type (default 20, max 50)." }
       }
     },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "approve_proposal",
     description: "Approve a pending proposed entry or session (owner only).",
-    inputSchema: { type: "object", properties: { type: { type: "string", enum: ["entry", "session"], description: "entry | session" }, id: { type: "integer", description: "Pending proposal id." } }, required: ["type", "id"] }
+    inputSchema: { type: "object", properties: { type: { type: "string", enum: ["entry", "session"], description: "entry | session" }, id: { type: "integer", description: "Pending proposal id." } }, required: ["type", "id"] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "reject_proposal",
     description: "Reject a pending proposed entry or session (owner only).",
-    inputSchema: { type: "object", properties: { type: { type: "string", enum: ["entry", "session"], description: "entry | session" }, id: { type: "integer", description: "Pending proposal id." } }, required: ["type", "id"] }
+    inputSchema: { type: "object", properties: { type: { type: "string", enum: ["entry", "session"], description: "entry | session" }, id: { type: "integer", description: "Pending proposal id." } }, required: ["type", "id"] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "whoami",
     description: "Show current key name, auth method, access scope (global/per-project grants, can_create_projects), visible projects, and server status/UTC clock.",
     inputSchema: { type: "object", properties: {} },
-    annotations: { readOnlyHint: true }
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }
 ];
 const HANDLERS = {
